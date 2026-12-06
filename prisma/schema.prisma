@@ -1,0 +1,61 @@
+// Deal Hunter — pilot schema (subset of ТЗ раздел 08, names kept for later migration)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Pilot: one hard-coded tracker, stored as a row so matches can reference it.
+model Tracker {
+  id         String    @id @default(uuid())
+  key        String    @unique // stable code-side identifier, e.g. "iphone15pro-pilot"
+  name       String
+  searchUrl  String
+  maxPrice   Int // RUB, hard maximum, equality allowed
+  status     String    @default("STARTING") // DRAFT, STARTING, ACTIVE, PAUSED, RECONNECTING, BLOCKED, ERROR, DELETED
+  baselineAt DateTime? @db.Timestamptz(3) // set only after a valid initial snapshot
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+
+  matches TrackerMatch[]
+
+  @@map("trackers")
+}
+
+model Listing {
+  id               String   @id @default(uuid())
+  marketplace      String   @default("avito")
+  externalListingId String  @map("external_listing_id") // string, never number
+  url              String
+  title            String
+  catalogPrice     Int?     @map("catalog_price") // RUB, null when format is unknown
+  currency         String   @default("RUB")
+  firstSeenAt      DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt       DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  matches TrackerMatch[]
+
+  @@unique([marketplace, externalListingId])
+  @@map("listings")
+}
+
+model TrackerMatch {
+  id                String   @id @default(uuid())
+  trackerId         String   @map("tracker_id")
+  listingId         String   @map("listing_id")
+  baselineFlag      Boolean  @default(false) @map("baseline_flag") // true = from initial snapshot, never alerted
+  firstSeenAt       DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  firstSeenPosition Int?     @map("first_seen_position")
+  catalogTimeRaw    String?  @map("catalog_time_raw") // e.g. "1 час назад", diagnostic only
+  processingStatus  String   @default("NEW") @map("processing_status")
+
+  tracker Tracker @relation(fields: [trackerId], references: [id], onDelete: Cascade)
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([trackerId, listingId])
+  @@index([trackerId, firstSeenAt])
+  @@map("tracker_matches")
+}

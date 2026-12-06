@@ -1,0 +1,21 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# dependencies / build
+node_modules/
+dist/
+
+# browser profile (cookies, sign-ins, captcha state)
+.browser-profile/
+
+# logs / OS
+*.log
+.DS_Store
+
+# prisma generated client
+src/generated/
+
+# full saved pages (local only)
+tests/fixtures/local/
