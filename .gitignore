@@ -19,3 +19,6 @@ src/generated/
 
 # full saved pages (local only)
 tests/fixtures/local/
+
+# pages saved when monitoring stops (captcha / block)
+debug/

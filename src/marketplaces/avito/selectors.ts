@@ -10,3 +10,9 @@ export const SEARCH = {
 
 export const AVITO_ORIGIN = "https://www.avito.ru";
 export const ALLOWED_HOSTS = new Set(["www.avito.ru", "avito.ru", "m.avito.ru"]);
+
+/** Avito "Доступ ограничен: проблема с IP" page (rate limit by IP, manual check). Seen 06.12.2026. */
+export const FIREWALL = {
+  form: "form.js-firewall-form",
+  titleText: "Доступ ограничен",
+} as const;

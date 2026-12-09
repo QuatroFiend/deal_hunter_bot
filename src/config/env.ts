@@ -5,8 +5,15 @@ const dbSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is empty"),
 });
 
-const botSchema = dbSchema.extend({
+const botSchema = z.object({
   BOT_TOKEN: z.string().min(1, "BOT_TOKEN is empty"),
+  // the only Telegram user allowed to use the pilot bot; empty until first /start
+  TELEGRAM_CHAT_ID: z
+    .string()
+    .regex(/^\d+$/, "TELEGRAM_CHAT_ID must be digits")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  DISPLAY_TZ: z.string().default("Europe/Moscow"),
 });
 
 export function dbEnv() {
