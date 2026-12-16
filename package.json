@@ -6,6 +6,7 @@
   "engines": {
     "node": ">=22.18 <23"
   },
+  
   "scripts": {
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

@@ -1,0 +1,23 @@
+# Local PostgreSQL for tests on this Mac (e.g. when Supabase is unreachable through a VPN).
+# Listens on localhost only. Dev credentials — not for production.
+services:
+  db:
+    image: postgres:17
+    container_name: deal-hunter-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dealhunter
+      POSTGRES_PASSWORD: dealhunter_local
+      POSTGRES_DB: dealhunter
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dealhunter -d dealhunter"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

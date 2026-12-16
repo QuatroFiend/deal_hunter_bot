@@ -34,7 +34,9 @@ export function describeDatabaseUrl(url: string): string {
         ? u.port === "6543"
           ? "POOLER transaction mode"
           : "POOLER session mode"
-        : "other host";
+        : u.hostname === "localhost" || u.hostname === "127.0.0.1"
+          ? "LOCAL"
+          : "other host";
     return `${u.protocol}//${u.username ? u.username + "@" : ""}${u.hostname}:${u.port || "5432"}${u.pathname}  [${mode}]`;
   } catch {
     return "URL cannot be parsed (check brackets, special characters in password)";
