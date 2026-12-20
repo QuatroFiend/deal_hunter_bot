@@ -1,4 +1,4 @@
-import { CdpPage, closePage, listPages, samePage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
+import { activatePage, CdpPage, closePage, listPages, samePage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
 import { parseMobileSearchPage } from "../../marketplaces/avito/mobile-search-parser.js";
 import { detectPageState, type PageState } from "../../marketplaces/avito/page-state.js";
 import type { SearchPageResult } from "../../marketplaces/avito/search-parser.js";
@@ -25,6 +25,8 @@ export interface TakeSnapshotOptions {
   findTabTimeoutMs?: number;
   /** close older tabs with the same search URL (each `am start` opens a new one) */
   closeDuplicates?: boolean;
+  /** reload the found tab first (auto-refresh in the monitoring loop, no new tabs) */
+  reload?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -34,7 +36,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Avito streams the HTML: while readyState is "loading" the list is cut off mid-card
  * (seen: 19 cards, the last one without a link, then 30 half a second later).
  */
+const OLD_DOC_MARK = "__dealHunterOldDocument";
 const READY_PROBE = `(() => {
+  if (window.${OLD_DOC_MARK}) return "LOADING"; // reload has not replaced the document yet
   if (document.querySelector(${JSON.stringify(FIREWALL.form)}) || document.title.includes(${JSON.stringify(FIREWALL.titleText)})) return "FIREWALL";
   if (document.readyState === "loading") return "LOADING";
   const cards = document.querySelectorAll(${JSON.stringify(`${MOBILE_SEARCH.list} ${MOBILE_SEARCH.card}`)});
@@ -62,7 +66,7 @@ async function findTab(port: number, searchUrl: string, timeoutMs: number): Prom
 /**
  * Snapshot of the search page that is open in Chrome on the device:
  * finds the newest tab with this URL, waits until cards (or the check page) are rendered,
- * reads the full DOM over CDP and parses it. Never navigates or reloads by itself.
+ * reads the full DOM over CDP and parses it. Reloads only when `reload` is set.
  */
 export async function takeSnapshot(opts: TakeSnapshotOptions): Promise<Snapshot> {
   const t0 = Date.now();
@@ -73,6 +77,12 @@ export async function takeSnapshot(opts: TakeSnapshotOptions): Promise<Snapshot>
 
   const page = await CdpPage.connect(tab.webSocketDebuggerUrl);
   try {
+    if (opts.reload) {
+      // Android Chrome freezes background tabs: bring ours to front before reloading
+      await activatePage(opts.cdpPort, tab.id);
+      await page.evaluate(`window.${OLD_DOC_MARK} = true`, 5_000);
+      await page.send("Page.reload", {}, 10_000);
+    }
     const deadline = Date.now() + (opts.readyTimeoutMs ?? 20_000);
     let timedOut = true;
     while (Date.now() < deadline) {

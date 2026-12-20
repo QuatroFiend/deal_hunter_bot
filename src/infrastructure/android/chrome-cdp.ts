@@ -44,6 +44,10 @@ export async function listPages(port: number): Promise<CdpTarget[]> {
   return all.filter((t) => t.type === "page");
 }
 
+export async function activatePage(port: number, id: string): Promise<void> {
+  await fetch(`http://127.0.0.1:${port}/json/activate/${id}`, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
+}
+
 export async function closePage(port: number, id: string): Promise<void> {
   await fetch(`http://127.0.0.1:${port}/json/close/${id}`, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
 }
