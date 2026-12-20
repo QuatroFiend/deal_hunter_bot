@@ -33,8 +33,8 @@ async function sendTestAlert(chatId: string) {
   console.log(`Test alert sent: chat_id=${msg.chat.id} message_id=${msg.message_id}`);
 }
 
-async function waitForFirstMessage() {
-  console.log("TELEGRAM_CHAT_ID is not set.");
+async function waitForFirstMessage(reason = "TELEGRAM_CHAT_ID is not set.") {
+  console.log(reason);
   console.log("Send any message to your bot in Telegram (e.g. /start). Ctrl+C to exit.");
   bot.on("message", async (ctx) => {
     const id = ctx.from?.id;
@@ -48,7 +48,17 @@ async function waitForFirstMessage() {
   await bot.launch();
 }
 
-const main = env.TELEGRAM_CHAT_ID ? () => sendTestAlert(env.TELEGRAM_CHAT_ID!) : waitForFirstMessage;
+async function main() {
+  console.log(`Bot: @${(await bot.telegram.getMe()).username}`);
+  if (!env.TELEGRAM_CHAT_ID) return waitForFirstMessage();
+  try {
+    await sendTestAlert(env.TELEGRAM_CHAT_ID);
+  } catch (err) {
+    if (!/chat not found/i.test(String((err as Error)?.message))) throw err;
+    // wrong id in .env, or the owner never pressed /start: ask for a message and print the real id
+    await waitForFirstMessage(`TELEGRAM_CHAT_ID=${env.TELEGRAM_CHAT_ID} is wrong ("chat not found") — this bot has never talked to that id.`);
+  }
+}
 
 main().catch((err) => {
   console.error("Telegram error:", err instanceof Error ? err.message : err);
