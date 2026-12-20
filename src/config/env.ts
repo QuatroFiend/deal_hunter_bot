@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 
 const dbSchema = z.object({
@@ -15,6 +17,42 @@ const botSchema = z.object({
     .or(z.literal("").transform(() => undefined)),
   DISPLAY_TZ: z.string().default("Europe/Moscow"),
 });
+
+const androidSchema = z.object({
+  ANDROID_SERIAL: z.string().min(1).default("emulator-5554"),
+  // local TCP port forwarded to Chrome's devtools socket on the device
+  ANDROID_CDP_PORT: z.coerce.number().int().min(1024).max(65535).default(9222),
+  // full path to adb.exe; empty = look in ANDROID_HOME / ANDROID_SDK_ROOT / %LOCALAPPDATA%\Android\Sdk, then PATH
+  ADB_PATH: z.string().optional(),
+});
+
+/** Finds adb even when platform-tools is not on PATH (typical Android Studio install on Windows). */
+export function resolveAdbPath(env: NodeJS.ProcessEnv = process.env): string {
+  const exe = process.platform === "win32" ? "adb.exe" : "adb";
+  const explicit = env.ADB_PATH?.trim();
+  if (explicit) {
+    if (existsSync(explicit) || !/[\\/]/.test(explicit)) return explicit; // a real file, or a bare command name
+    console.warn(`[ENV] ADB_PATH="${explicit}" does not exist, looking for adb in the Android SDK`);
+  }
+  const sdkRoots = [
+    env.ANDROID_HOME,
+    env.ANDROID_SDK_ROOT,
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, "Android", "Sdk"),
+    env.HOME && join(env.HOME, "Library", "Android", "sdk"),
+    env.HOME && join(env.HOME, "Android", "Sdk"),
+  ];
+  for (const root of sdkRoots) {
+    if (!root) continue;
+    const candidate = join(root, "platform-tools", exe);
+    if (existsSync(candidate)) return candidate;
+  }
+  return "adb"; // last resort: PATH
+}
+
+export function androidEnv() {
+  const parsed = androidSchema.parse(process.env);
+  return { ...parsed, ADB_PATH: resolveAdbPath() };
+}
 
 export function dbEnv() {
   return dbSchema.parse(process.env);
