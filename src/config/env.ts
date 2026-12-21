@@ -3,6 +3,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 
+/** IANA zone of this PC, e.g. "Europe/Berlin" for Windows "Central European Standard Time". */
+export const systemTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
+
 const dbSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is empty"),
 });
@@ -15,7 +18,11 @@ const botSchema = z.object({
     .regex(/^\d+$/, "TELEGRAM_CHAT_ID must be digits")
     .optional()
     .or(z.literal("").transform(() => undefined)),
-  DISPLAY_TZ: z.string().default("Europe/Moscow"),
+  // zone for times shown to the user; empty = the zone of this PC (alerts add Moscow time next to it)
+  DISPLAY_TZ: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || systemTimeZone()),
 });
 
 const androidSchema = z.object({

@@ -259,15 +259,15 @@ describe("QA: time zones", () => {
   const alert = (tz: string, d = at) =>
     formatPreliminaryAlert({ title: "t", url: "u", price: 1, maxPrice: 2, level: "STANDARD", d: 50, trackerName: "x", detectedAt: d }, tz);
 
-  it("the alert shows the time in DISPLAY_TZ, not in the zone of the PC", () => {
-    expect(alert("Europe/Moscow")).toContain("Обнаружено: 22:14:04");
-    expect(alert("Europe/Berlin")).toContain("Обнаружено: 20:14:04");
-    expect(alert("UTC")).toContain("Обнаружено: 19:14:04");
+  it("the alert shows the time in DISPLAY_TZ (the PC's zone by default) and in Moscow", () => {
+    expect(alert("Europe/Moscow")).toContain("Обнаружено: 22:14:04 МСК");
+    expect(alert("Europe/Berlin")).toContain("Обнаружено: 20:14:04 (МСК 22:14:04)");
+    expect(alert("UTC")).toContain("Обнаружено: 19:14:04 (МСК 22:14:04)");
   });
 
   it("summer time is handled (Berlin +2 in July, Moscow stays +3)", () => {
     const july = new Date("2026-07-01T10:00:00Z");
-    expect(alert("Europe/Berlin", july)).toContain("12:00:00");
+    expect(alert("Europe/Berlin", july)).toContain("12:00:00 (МСК 13:00:00)");
     expect(alert("Europe/Moscow", july)).toContain("13:00:00");
   });
 

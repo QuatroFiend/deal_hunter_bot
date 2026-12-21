@@ -29,7 +29,15 @@ describe("alert format", () => {
     expect(text).toContain("SUPER HOT · iPhone &lt;15&gt; Pro");
     expect(text).toContain("21 000 ₽ / лимит 30 000 ₽");
     expect(text).toContain("Ниже лимита на 30,0%");
-    expect(text).toContain("Обнаружено: 19:30:01 · позиция 27 · на Avito: 1 час назад");
+    expect(text).toContain("Обнаружено: 19:30:01 МСК · позиция 27 · на Avito: 1 час назад");
+  });
+
+  it("PC zone first, Moscow next to it", () => {
+    const text = formatPreliminaryAlert(
+      { title: "t", url: "u", price: 1, maxPrice: 2, level: "STANDARD", d: 50, trackerName: "p", detectedAt: new Date("2026-12-21T19:14:04Z") },
+      "Europe/Berlin",
+    );
+    expect(text).toContain("Обнаружено: 20:14:04 (МСК 22:14:04)");
   });
 
   it("price equal to limit", () => {

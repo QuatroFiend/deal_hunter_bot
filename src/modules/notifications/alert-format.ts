@@ -27,8 +27,19 @@ export function escapeHtml(s: string): string {
 
 export const rub = (n: number) => `${n.toLocaleString("ru-RU").replace(/ /g, " ")} ₽`;
 
+export const MOSCOW_TZ = "Europe/Moscow";
+
+const clock = (d: Date, timeZone: string) => d.toLocaleTimeString("ru-RU", { timeZone, hour12: false });
+
+/** Time in the PC's zone (DISPLAY_TZ) and in Moscow: "20:14:04 (МСК 22:14:04)", or "22:14:04 МСК" when they match. */
+export function localAndMoscowTime(d: Date, timeZone: string): string {
+  const local = clock(d, timeZone);
+  const msk = clock(d, MOSCOW_TZ);
+  return local === msk ? `${msk} МСК` : `${local} (МСК ${msk})`;
+}
+
 export function formatPreliminaryAlert(a: PreliminaryAlert, timeZone: string): string {
-  const time = a.detectedAt.toLocaleTimeString("ru-RU", { timeZone, hour12: false });
+  const time = localAndMoscowTime(a.detectedAt, timeZone);
   const pct = a.d.toFixed(1).replace(".", ",");
   const lines = [
     `<b>${LEVEL_LABEL[a.level]} · ${escapeHtml(a.title)}</b>`,
