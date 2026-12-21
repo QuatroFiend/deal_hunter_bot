@@ -32,10 +32,32 @@ export async function removeForward(adbPath: string, serial: string, port: numbe
   await execFileAsync(adbPath, ["-s", serial, "forward", "--remove", `tcp:${port}`], { timeout: 10_000 }).catch(() => {});
 }
 
+/** Chrome's DevTools does not answer at all (Chrome not started yet, emulator restarted, forward lost). */
+export class DevtoolsUnavailableError extends Error {}
+
 async function devtoolsJson<T>(port: number, path: string): Promise<T> {
-  const res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(5_000) });
+  let res: Response;
+  try {
+    res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(5_000) });
+  } catch (e) {
+    throw new DevtoolsUnavailableError(`DevTools on tcp:${port} does not answer (${(e as Error).message})`);
+  }
   if (!res.ok) throw new Error(`DevTools ${path}: HTTP ${res.status}`);
   return (await res.json()) as T;
+}
+
+/** Waits until Chrome's DevTools answers (after am start Chrome needs a few seconds to open its socket). */
+export async function waitForDevtools(port: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      await devtoolsJson(port, "/json/version");
+      return true;
+    } catch {
+      if (Date.now() > deadline) return false;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
 }
 
 /** Open tabs, newest first (Chrome on Android lists the last opened tab first). */

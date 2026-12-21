@@ -2,7 +2,7 @@ import type { PrismaClient, Tracker } from "../../generated/prisma/client.js";
 import { trackerMessages, type BotMessage } from "../bot/tracker-messages.js";
 import { escapeHtml, formatPreliminaryAlert } from "../notifications/alert-format.js";
 import { assessSnapshot, type Assessment } from "./assess-snapshot.js";
-import type { SlotBrowser } from "./slot-browser.js";
+import { DevtoolsUnavailableError, type SlotBrowser } from "./slot-browser.js";
 import { isMonitored, planSlots } from "./slots.js";
 import { processSnapshot } from "./snapshot-store.js";
 import type { Snapshot } from "./take-snapshot.js";
@@ -294,6 +294,8 @@ export class MultiSlotMonitor {
         await this.stopAll(`браузер не отвечает: ${msg}`, false, null, slot);
         return true;
       }
+      // Chrome as a whole does not answer: not this tracker's fault, only the browser counter above
+      if (e instanceof DevtoolsUnavailableError) return true;
       if (t.status === "ACTIVE") await this.trackerFailed(t, `вкладка не открыла страницу: ${msg}`, null);
       else await this.validateSafe(t, null, { kind: "LOAD_ERROR", reason: "страница не открылась" });
       return true;

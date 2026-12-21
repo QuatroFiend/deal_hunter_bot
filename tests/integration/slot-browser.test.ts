@@ -129,3 +129,14 @@ describe("two search slots in one Chrome", () => {
     expect(snap && assessSnapshot(asAvito(snap)).kind).toBe("FIREWALL");
   }, 60_000);
 });
+
+describe("Chrome DevTools not answering", () => {
+  it("waitForDevtools gives up on a closed port; load() calls recover() once and reports the outage", async () => {
+    const { waitForDevtools, DevtoolsUnavailableError } = await import("../../src/infrastructure/android/chrome-cdp.js");
+    expect(await waitForDevtools(1, 1_000)).toBe(false);
+    let recovered = 0;
+    const slots = new CdpSlotBrowser({ cdpPort: 1, recover: async () => void recovered++ });
+    await expect(slots.load(1, "https://www.avito.ru/x")).rejects.toBeInstanceOf(DevtoolsUnavailableError);
+    expect(recovered).toBe(1);
+  }, 30_000);
+});

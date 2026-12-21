@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { _android as android, type AndroidDevice } from "playwright";
 import { androidEnv, botEnv } from "../config/env.js";
-import { forwardChromeDevtools, listPages } from "../infrastructure/android/chrome-cdp.js";
+import { forwardChromeDevtools, listPages, waitForDevtools } from "../infrastructure/android/chrome-cdp.js";
 import { createPrisma } from "../infrastructure/database.js";
 import { DEFAULT_MONITOR_CONFIG, MultiSlotMonitor } from "../modules/monitoring/multi-slot-monitor.js";
 import { CdpSlotBrowser } from "../modules/monitoring/slot-browser.js";
@@ -51,7 +51,18 @@ const browser = new CdpSlotBrowser({
   // keep the screen on: a sleeping emulator stops rendering and the page never finishes
   beforeLoad: () => device!.shell("input keyevent KEYCODE_WAKEUP").then(() => {}, () => {}),
   openTabFallback: () => openInChrome(AVITO_HOME),
+  recover: () => bringChromeUp("DevTools stopped answering"),
 });
+
+/** adb forward + Chrome started + DevTools answering (fresh emulator boot, Chrome killed, adb restarted). */
+async function bringChromeUp(why: string) {
+  log(`${why}: re-forwarding tcp:${aenv.ANDROID_CDP_PORT} and waiting for Chrome`);
+  await forwardChromeDevtools(aenv.ADB_PATH, aenv.ANDROID_SERIAL, aenv.ANDROID_CDP_PORT);
+  if (await waitForDevtools(aenv.ANDROID_CDP_PORT, 3_000)) return;
+  await openInChrome(AVITO_HOME);
+  if (!(await waitForDevtools(aenv.ANDROID_CDP_PORT, 30_000))) throw new Error("Chrome DevTools did not answer within 30 s after am start");
+  log("Chrome DevTools is up");
+}
 
 async function saveDebug(snap: Snapshot | null, tag: string) {
   if (!snap) return "(nothing to save)";
@@ -102,8 +113,9 @@ async function shutdown(sig: string) {
 process.once("SIGINT", () => void shutdown("SIGINT"));
 process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
+// Chrome not running yet (e.g. right after the emulator booted): start it and wait for DevTools before the first load
 const tabs = await listPages(aenv.ANDROID_CDP_PORT).catch(() => []);
-if (tabs.length === 0) await openInChrome(AVITO_HOME); // Chrome not running yet: start it, slot tabs are taken / opened later
+if (tabs.length === 0) await bringChromeUp("Chrome is not open").catch((e) => log((e as Error).message));
 const initial = await prisma.tracker.groupBy({ by: ["status"], where: { status: { in: MONITORED_STATUSES } }, _count: true });
 const count = (s: string) => initial.find((g) => g.status === s)?._count ?? 0;
 log(

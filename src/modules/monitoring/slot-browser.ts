@@ -1,4 +1,4 @@
-import { CdpPage, listPages, newPage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
+import { CdpPage, DevtoolsUnavailableError, listPages, newPage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
 import { pickWorkTab, SlotTabGoneError, takeSnapshot, type Snapshot } from "./take-snapshot.js";
 
 /** Browser side of the multi-tab monitor: one tab per search slot, all in the same Chrome. */
@@ -22,7 +22,11 @@ export interface CdpSlotBrowserOptions {
   beforeLoad?: () => Promise<void>;
   /** opens a new tab when DevTools /json/new is refused (Android: am start opens one) */
   openTabFallback?: () => Promise<void>;
+  /** DevTools does not answer: bring Chrome back (Android: adb forward, am start, wait); one retry follows */
+  recover?: () => Promise<void>;
 }
+
+export { DevtoolsUnavailableError };
 
 export class CdpSlotBrowser implements SlotBrowser {
   private readonly tabBySlot = new Map<number, string>();
@@ -64,7 +68,15 @@ export class CdpSlotBrowser implements SlotBrowser {
 
   async load(slot: number, url: string): Promise<Snapshot> {
     await this.opts.beforeLoad?.();
-    const tabId = await this.tabFor(slot);
+    let tabId: string;
+    try {
+      tabId = await this.tabFor(slot);
+    } catch (e) {
+      if (!(e instanceof DevtoolsUnavailableError) || !this.opts.recover) throw e;
+      await this.opts.recover();
+      this.tabBySlot.clear(); // Chrome may have been restarted: old tab ids are gone
+      tabId = await this.tabFor(slot);
+    }
     try {
       return await takeSnapshot({ cdpPort: this.opts.cdpPort, searchUrl: url, navigate: true, tabId, readyTimeoutMs: this.opts.readyTimeoutMs });
     } catch (e) {

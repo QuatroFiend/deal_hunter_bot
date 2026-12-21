@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../../src/generated/prisma/client.js";
+import { DevtoolsUnavailableError } from "../../src/infrastructure/android/chrome-cdp.js";
 import { formatPreliminaryAlert } from "../../src/modules/notifications/alert-format.js";
 import { STALE_PAGE_MIN_CARDS } from "../../src/modules/monitoring/snapshot-store.js";
 import { advance, fixture, FIREWALL, FixtureChrome, harness, SERP, tracker, twoActive, URL_A, URL_B, withNewListing } from "../helpers/monitor-harness.js";
@@ -104,6 +105,33 @@ describe("QA: stop and restart", () => {
     h.chrome.pages.set(URL_A, allNew(SERP, "95").replaceAll("9572989949", "9700000001"));
     await advance(r, 120);
     expect(alertsOf(r)).toEqual(["9700000001"]);
+  });
+
+  it("Chrome not up yet after an emulator restart: no tracker is blamed; the next cycle goes on as usual", async () => {
+    const db = prisma!;
+    const { a, b, h } = await twoActive(db);
+    h.chrome.pages.set(URL_A, new DevtoolsUnavailableError("DevTools on tcp:9222 does not answer (fetch failed)"));
+    h.chrome.pages.set(URL_B, new DevtoolsUnavailableError("DevTools on tcp:9222 does not answer (fetch failed)"));
+    await advance(h, 120); // 2 browser problems, below the stop limit of 3
+    expect(h.monitor.state).toBe("RUNNING");
+    for (const id of [a.id, b.id]) expect((await db.tracker.findUniqueOrThrow({ where: { id } })).errorCount).toBe(0);
+    h.chrome.pages.set(URL_A, withNewListing(SERP, "9100000001"));
+    h.chrome.pages.set(URL_B, SERP);
+    await advance(h, 120);
+    expect(alertsOf(h)).toEqual(["9100000001"]);
+  });
+
+  it("Chrome gone for good: everything stops after 3 failed loads, trackers stay ACTIVE for /resume", async () => {
+    const db = prisma!;
+    const { a, b, h } = await twoActive(db);
+    const gone = new DevtoolsUnavailableError("DevTools on tcp:9222 does not answer (fetch failed)");
+    h.chrome.pages.set(URL_A, gone);
+    h.chrome.pages.set(URL_B, gone);
+    await advance(h, 120);
+    await advance(h, 120);
+    expect(h.monitor.state).toBe("BLOCKED");
+    expect(h.sent.at(-1)?.text).toContain("Мониторинг остановлен");
+    for (const id of [a.id, b.id]) expect((await db.tracker.findUniqueOrThrow({ where: { id } })).status).toBe("ACTIVE");
   });
 
   it("pause stops both slots; resume checks at once", async () => {
