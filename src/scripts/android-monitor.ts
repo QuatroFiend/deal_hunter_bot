@@ -124,7 +124,7 @@ const { bot, send } = createPilotBot(env.BOT_TOKEN, OWNER, {
     resumeRunning("/resume");
     return "Продолжаю. Следующая проверка сейчас.";
   },
-});
+}, { prisma, displayTz: env.DISPLAY_TZ, intervalSec: INTERVAL_SEC });
 bot.launch().catch((e) => log("telegram polling error:", e?.message ?? e));
 
 async function saveDebug(snap: Snapshot | null, tag: string) {
