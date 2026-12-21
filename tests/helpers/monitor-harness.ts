@@ -38,6 +38,11 @@ export class FixtureChrome implements SlotBrowser {
       this.inflight--;
     }
   }
+  /** slots parked on about:blank, in order */
+  parked: number[] = [];
+  async park(slot: number): Promise<void> {
+    this.parked.push(slot);
+  }
   async readCurrent(slot: number): Promise<Snapshot | null> {
     await new Promise((r) => setTimeout(r, 5)); // real delay: the watch loop must not spin on microtasks
     return this.current === null ? null : snapshotOf("https://www.avito.ru/x?s=104", this.current, slot, this.clock);

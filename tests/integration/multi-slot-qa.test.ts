@@ -254,6 +254,44 @@ describe("QA: no duplicate alerts", () => {
   });
 });
 
+describe("QA: slot tab on about:blank between checks", () => {
+  it("each read tab is parked right after its page is processed, one after another", async () => {
+    const db = prisma!;
+    const { h } = await twoActive(db);
+    expect(h.chrome.parked).toEqual([1, 2, 1, 2]); // validation pass + first cycle
+    h.chrome.pages.set(URL_A, withNewListing(SERP, "9100000001"));
+    await advance(h, 120);
+    expect(h.chrome.parked).toEqual([1, 2, 1, 2, 1, 2]);
+    expect(alertsOf(h)).toEqual(["9100000001"]); // alerts are sent from the snapshot, parking changes nothing
+    expect(h.chrome.maxInflight).toBe(1);
+  });
+
+  it("the IP check page stays open for the user; a tab that failed to load is not parked", async () => {
+    const db = prisma!;
+    const { h } = await twoActive(db);
+    h.chrome.parked = [];
+    h.chrome.pages.set(URL_A, new Error("CDP connection closed"));
+    await advance(h, 120);
+    expect(h.chrome.parked).toEqual([2]);
+    h.chrome.pages.set(URL_A, FIREWALL);
+    h.chrome.current = FIREWALL;
+    await advance(h, 120);
+    expect(h.monitor.state).toBe("BLOCKED");
+    expect(h.chrome.parked).toEqual([2]);
+    h.monitor.stop();
+  });
+
+  it("MONITOR_PARK_TABS=0: tabs are left as they are", async () => {
+    const db = prisma!;
+    await tracker(db, "A", URL_A, new Date("2026-12-21T10:00:00Z"));
+    const h = harness(db, undefined, undefined, { parkTabs: false });
+    h.chrome.pages.set(URL_A, SERP);
+    await h.monitor.tick();
+    expect(h.chrome.loads.length).toBe(2);
+    expect(h.chrome.parked).toEqual([]);
+  });
+});
+
 describe("QA: time zones", () => {
   const at = new Date("2026-12-21T19:14:04Z");
   const alert = (tz: string, d = at) =>

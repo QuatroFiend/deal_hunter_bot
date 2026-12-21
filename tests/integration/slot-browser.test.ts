@@ -95,6 +95,32 @@ describe("two search slots in one Chrome", () => {
     expect((await slots.load(2, urlB)).tabId).toBe(tabB);
   }, 60_000);
 
+  it("park(): the slot tab goes to about:blank, the next load opens the link in the same tab", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const slots = new CdpSlotBrowser({ cdpPort: CDP_PORT, readyTimeoutMs: 10_000 });
+    const urlA = `${base}/search/iphone?s=104&tracker=p1`;
+    const urlB = `${base}/search/empty?s=104&tracker=p2`;
+    await slots.load(1, urlA);
+    await slots.load(2, urlB);
+    await slots.park(1);
+    const { 1: tabA, 2: tabB } = slots.tabs();
+    let pages = await listPages(CDP_PORT);
+    expect(["about:blank", ""]).toContain(pages.find((p) => p.id === tabA)?.url); // DevTools lists a fresh about:blank as ""
+    expect(pages.find((p) => p.id === tabB)?.url).toBe(urlB); // the other slot is untouched
+    await slots.park(2);
+    const again = await slots.load(1, urlA);
+    expect(again.tabId).toBe(tabA);
+    expect(assessSnapshot(asAvito(again)).kind).toBe("OK");
+    pages = await listPages(CDP_PORT);
+    expect(["about:blank", ""]).toContain(pages.find((p) => p.id === tabB)?.url);
+    // after a restart a parked tab is taken again, no new tabs
+    const restarted = new CdpSlotBrowser({ cdpPort: CDP_PORT, readyTimeoutMs: 10_000 });
+    const n = pages.length;
+    await restarted.load(1, urlA);
+    await restarted.load(2, urlB);
+    expect((await listPages(CDP_PORT)).length).toBe(n);
+  }, 60_000);
+
   it("reads the IP check page in the slot's tab without loading anything", async (ctx) => {
     if (!browser) return ctx.skip();
     const slots = new CdpSlotBrowser({ cdpPort: CDP_PORT, readyTimeoutMs: 10_000 });

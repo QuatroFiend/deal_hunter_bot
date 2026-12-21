@@ -27,6 +27,8 @@ export interface MonitorConfig {
   maxBrowserErrors: number;
   autoPassWaitMs: number;
   watchEveryMs: number;
+  /** after each read, put the slot's tab on about:blank (never while the IP check page is shown) */
+  parkTabs: boolean;
   displayTz: string;
 }
 
@@ -39,6 +41,7 @@ export const DEFAULT_MONITOR_CONFIG: Omit<MonitorConfig, "displayTz"> = {
   maxBrowserErrors: 3,
   autoPassWaitMs: 10_000,
   watchEveryMs: 5_000,
+  parkTabs: true,
 };
 
 export interface MonitorNotifier {
@@ -320,8 +323,13 @@ export class MultiSlotMonitor {
     }
     ss.lastResult = a.kind;
 
-    if (t.status === "ACTIVE") await this.monitorActive(t, snap, a, ss);
-    else await this.validateSafe(t, snap, a);
+    try {
+      if (t.status === "ACTIVE") await this.monitorActive(t, snap, a, ss);
+      else await this.validateSafe(t, snap, a);
+    } finally {
+      // the page is read: an Avito page left open keeps running its scripts until the next cycle
+      if (this.cfg.parkTabs && (this.state as MonitorState) !== "BLOCKED") await this.browser.park?.(slot).catch(() => {});
+    }
     return true;
   }
 

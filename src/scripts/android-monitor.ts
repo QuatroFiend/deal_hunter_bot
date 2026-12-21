@@ -27,6 +27,8 @@ const config = {
   slotCount: Math.min(4, Math.max(1, Number(process.env.MONITOR_SLOTS ?? DEFAULT_MONITOR_CONFIG.slotCount))),
   cycleSec: Math.max(60, Number(process.env.MONITOR_CYCLE_SEC ?? DEFAULT_MONITOR_CONFIG.cycleSec)), // never below 60 s
   gapSec: Math.max(3, Number(process.env.TRACKER_GAP_SEC ?? DEFAULT_MONITOR_CONFIG.gapSec)),
+  // MONITOR_PARK_TABS=0 keeps the Avito page open in the slot tab between checks (old behaviour)
+  parkTabs: process.env.MONITOR_PARK_TABS !== "0",
   displayTz: env.DISPLAY_TZ,
 };
 const AVITO_HOME = "https://www.avito.ru/";

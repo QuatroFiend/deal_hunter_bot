@@ -1,4 +1,4 @@
-import { listPages, newPage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
+import { CdpPage, listPages, newPage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
 import { pickWorkTab, SlotTabGoneError, takeSnapshot, type Snapshot } from "./take-snapshot.js";
 
 /** Browser side of the multi-tab monitor: one tab per search slot, all in the same Chrome. */
@@ -9,7 +9,11 @@ export interface SlotBrowser {
   readCurrent(slot: number, readyTimeoutMs: number): Promise<Snapshot | null>;
   /** CDP tab id per slot, for /status and logs */
   tabs(): Record<number, string>;
+  /** puts the slot's tab on an empty page between checks (no scripts running in the background) */
+  park?(slot: number): Promise<void>;
 }
+
+export const PARKED_URL = "about:blank";
 
 export interface CdpSlotBrowserOptions {
   cdpPort: number;
@@ -67,6 +71,19 @@ export class CdpSlotBrowser implements SlotBrowser {
       this.tabBySlot.delete(slot); // closed or broken tab: the next load takes a fresh one
       if (e instanceof SlotTabGoneError) throw new Error(`slot ${slot}: ${e.message}`);
       throw e;
+    }
+  }
+
+  async park(slot: number): Promise<void> {
+    const tabId = this.tabBySlot.get(slot);
+    if (!tabId) return;
+    const tab = (await listPages(this.opts.cdpPort)).find((p) => p.id === tabId);
+    if (!tab) return;
+    const page = await CdpPage.connect(tab.webSocketDebuggerUrl, 5_000);
+    try {
+      await page.send("Page.navigate", { url: PARKED_URL }, 5_000);
+    } finally {
+      page.close();
     }
   }
 
