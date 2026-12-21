@@ -168,9 +168,7 @@ export class MultiSlotMonitor {
 
   /** Long-running loop; returns after stop(). */
   async run(): Promise<void> {
-    const last = await this.prisma.tracker.aggregate({ where: { status: "ACTIVE", slot: { not: null } }, _min: { lastCheckAt: true } });
-    // a quick restart does not load every page again at once
-    this.nextCycleAt = last._min.lastCheckAt ? last._min.lastCheckAt.getTime() + this.cfg.cycleSec * 1000 : 0;
+    await this.restoreSchedule();
     while (!this.stopping) {
       let waitMs = 24 * 3600 * 1000;
       if (this.state === "RUNNING") {
@@ -183,6 +181,12 @@ export class MultiSlotMonitor {
       }
       if (!this.stopping) await this.waitFor(waitMs);
     }
+  }
+
+  /** After a restart: the next full cycle is due when the oldest ACTIVE check is cycleSec old (a quick restart does not reload every page at once). */
+  async restoreSchedule(): Promise<void> {
+    const last = await this.prisma.tracker.aggregate({ where: { status: "ACTIVE", slot: { not: null } }, _min: { lastCheckAt: true } });
+    this.nextCycleAt = last._min?.lastCheckAt ? last._min.lastCheckAt.getTime() + this.cfg.cycleSec * 1000 : 0;
   }
 
   /** One step of the schedule: new links first, then a full cycle when it is due. Returns ms to the next step. */

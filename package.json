@@ -17,7 +17,8 @@
     "tg:hello": "tsx src/scripts/tg-hello.ts",
     "bot": "tsx src/scripts/bot.ts",
     "android:pilot": "tsx src/scripts/android-pilot.ts",
-    "android:monitor": "tsx src/scripts/android-monitor.ts"
+    "android:monitor": "tsx src/scripts/android-monitor.ts",
+    "qa:resources": "tsx tests/qa/resources.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",
