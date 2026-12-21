@@ -2,6 +2,7 @@ import { botEnv } from "../config/env.js";
 import { createPrisma } from "../infrastructure/database.js";
 import { registerMainMenu } from "../modules/bot/main-menu.js";
 import { createOwnerBot } from "../modules/notifications/telegram.js";
+import { migrateLegacyStatuses } from "../modules/trackers/tracker-status.js";
 
 /**
  * Telegram bot with the main menu only (no emulator, no monitoring):
@@ -13,6 +14,7 @@ import { createOwnerBot } from "../modules/notifications/telegram.js";
 const env = botEnv();
 if (!env.TELEGRAM_CHAT_ID) throw new Error("TELEGRAM_CHAT_ID is required (run npm run tg:hello first)");
 const prisma = createPrisma();
+await migrateLegacyStatuses(prisma);
 const bot = createOwnerBot(env.BOT_TOKEN, env.TELEGRAM_CHAT_ID);
 registerMainMenu(bot, prisma, { displayTz: env.DISPLAY_TZ });
 bot.catch((e) => console.error("bot error:", (e as Error)?.message ?? e));

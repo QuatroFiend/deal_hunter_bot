@@ -2,7 +2,7 @@ import { activatePage, CdpPage, closePage, listPages, samePage, type CdpTarget }
 import { parseMobileSearchPage } from "../../marketplaces/avito/mobile-search-parser.js";
 import { detectPageState, type PageState } from "../../marketplaces/avito/page-state.js";
 import type { SearchPageResult } from "../../marketplaces/avito/search-parser.js";
-import { FIREWALL, MOBILE_SEARCH } from "../../marketplaces/avito/selectors.js";
+import { ALLOWED_HOSTS, FIREWALL, MOBILE_SEARCH } from "../../marketplaces/avito/selectors.js";
 
 export interface Snapshot {
   capturedAt: Date;
@@ -14,6 +14,8 @@ export interface Snapshot {
   timings: { findTabMs: number; readyMs: number; readMs: number };
   /** Page was still not showing results or the check page when the wait ran out. */
   timedOut: boolean;
+  /** document finished loading (readyState is not "loading") when it was read */
+  docLoaded: boolean;
 }
 
 export interface TakeSnapshotOptions {
@@ -27,6 +29,13 @@ export interface TakeSnapshotOptions {
   closeDuplicates?: boolean;
   /** reload the found tab first (auto-refresh in the monitoring loop, no new tabs) */
   reload?: boolean;
+  /**
+   * Open searchUrl in the work tab (Page.navigate), whatever that tab shows now: one tab serves
+   * every tracker, links come from the database. Takes precedence over `reload`.
+   */
+  navigate?: boolean;
+  /** no navigation: read whatever the work tab shows (e.g. while the IP check is open) */
+  anyTab?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -53,12 +62,27 @@ export function analyzeSnapshotHtml(html: string): { pageState: PageState; resul
   return { pageState: detectPageState(html), result: parseMobileSearchPage(html) };
 }
 
-async function findTab(port: number, searchUrl: string, timeoutMs: number): Promise<{ tab: CdpTarget; others: CdpTarget[] }> {
+/** The tab the monitor works in: an Avito tab (newest first), else any page tab. */
+export function pickWorkTab(pages: CdpTarget[]): CdpTarget | undefined {
+  const onAvito = pages.find((t) => {
+    try {
+      return ALLOWED_HOSTS.has(new URL(t.url).hostname);
+    } catch {
+      return false;
+    }
+  });
+  return onAvito ?? pages[0];
+}
+
+async function findTab(port: number, searchUrl: string, timeoutMs: number, anyTab = false): Promise<{ tab: CdpTarget; others: CdpTarget[] }> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const matching = (await listPages(port)).filter((t) => samePage(t.url, searchUrl));
+    const pages = await listPages(port);
+    const matching = pages.filter((t) => samePage(t.url, searchUrl));
     if (matching.length) return { tab: matching[0], others: matching.slice(1) };
-    if (Date.now() > deadline) throw new Error("search tab not found in Chrome (is the URL opened?)");
+    const work = anyTab ? pickWorkTab(pages) : undefined;
+    if (work) return { tab: work, others: [] };
+    if (Date.now() > deadline) throw new Error(anyTab ? "no open tab in Chrome" : "search tab not found in Chrome (is the URL opened?)");
     await sleep(300);
   }
 }
@@ -70,18 +94,23 @@ async function findTab(port: number, searchUrl: string, timeoutMs: number): Prom
  */
 export async function takeSnapshot(opts: TakeSnapshotOptions): Promise<Snapshot> {
   const t0 = Date.now();
-  const { tab, others } = await findTab(opts.cdpPort, opts.searchUrl, opts.findTabTimeoutMs ?? 10_000);
+  const { tab, others } = await findTab(opts.cdpPort, opts.searchUrl, opts.findTabTimeoutMs ?? 10_000, opts.navigate || opts.anyTab);
   const tFound = Date.now();
 
   if (opts.closeDuplicates) for (const o of others) await closePage(opts.cdpPort, o.id);
 
   const page = await CdpPage.connect(tab.webSocketDebuggerUrl);
   try {
-    if (opts.reload) {
-      // Android Chrome freezes background tabs: bring ours to front before reloading
+    if (opts.navigate || opts.reload) {
+      // Android Chrome freezes background tabs: bring ours to front before loading
       await activatePage(opts.cdpPort, tab.id);
-      await page.evaluate(`window.${OLD_DOC_MARK} = true`, 5_000);
-      await page.send("Page.reload", {}, 10_000);
+      await page.evaluate(`window.${OLD_DOC_MARK} = true`, 5_000).catch(() => {}); // e.g. chrome:// pages
+      if (opts.navigate) {
+        const r = await page.send<{ errorText?: string }>("Page.navigate", { url: opts.searchUrl }, 15_000);
+        if (r.errorText) throw new Error(`navigation failed: ${r.errorText}`);
+      } else {
+        await page.send("Page.reload", {}, 10_000);
+      }
     }
     const deadline = Date.now() + (opts.readyTimeoutMs ?? 20_000);
     let timedOut = true;
@@ -96,8 +125,8 @@ export async function takeSnapshot(opts: TakeSnapshotOptions): Promise<Snapshot>
     }
     const tReady = Date.now();
 
-    const { html, href } = await page.evaluate<{ html: string; href: string }>(
-      `({ html: "<!DOCTYPE html>" + document.documentElement.outerHTML, href: location.href })`,
+    const { html, href, loaded } = await page.evaluate<{ html: string; href: string; loaded: boolean }>(
+      `({ html: "<!DOCTYPE html>" + document.documentElement.outerHTML, href: location.href, loaded: !window.${OLD_DOC_MARK} && document.readyState !== "loading" })`,
       30_000,
     );
     const tRead = Date.now();
@@ -110,6 +139,7 @@ export async function takeSnapshot(opts: TakeSnapshotOptions): Promise<Snapshot>
       ...analyzeSnapshotHtml(html),
       timings: { findTabMs: tFound - t0, readyMs: tReady - tFound, readMs: tRead - tReady },
       timedOut,
+      docLoaded: loaded,
     };
   } finally {
     page.close();

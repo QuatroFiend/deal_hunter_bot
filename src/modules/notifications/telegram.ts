@@ -1,9 +1,10 @@
 import { Markup, Telegraf } from "telegraf";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import { registerMainMenu, type MainMenuOptions } from "../bot/main-menu.js";
+import type { BotMessage } from "../bot/tracker-messages.js";
 
 export interface PilotCommands {
-  status: () => string;
+  status: () => string | Promise<string>;
   pause: () => string;
   resume: () => string;
 }
@@ -24,7 +25,7 @@ export interface MenuSetup extends MainMenuOptions {
 
 export function createPilotBot(token: string, ownerId: string, commands: PilotCommands, menu?: MenuSetup) {
   const bot = createOwnerBot(token, ownerId);
-  bot.command("status", (ctx) => ctx.reply(commands.status()));
+  bot.command("status", async (ctx) => ctx.reply(await commands.status()));
   bot.command("pause", (ctx) => ctx.reply(commands.pause()));
   bot.command("resume", (ctx) => ctx.reply(commands.resume()));
   bot.command("help", (ctx) =>
@@ -40,5 +41,8 @@ export function createPilotBot(token: string, ownerId: string, commands: PilotCo
       ...(url ? Markup.inlineKeyboard([Markup.button.url("Открыть на Avito", url)]) : {}),
     });
 
-  return { bot, send };
+  const notify = (m: BotMessage) =>
+    bot.telegram.sendMessage(ownerId, m.text, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...(m.keyboard ?? {}) });
+
+  return { bot, send, notify };
 }

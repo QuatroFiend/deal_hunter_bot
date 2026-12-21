@@ -44,6 +44,30 @@ export function parseMaxPrice(text: string): Parsed<number> {
   return { ok: true, value };
 }
 
+/**
+ * Upper price the user already set in the Avito filters, to offer as the limit (the user confirms it):
+ *   1) price slug in the path: ".../do-30tr-ASgB..." (до 30 тыс.), "do-2mln"
+ *   2) else exactly one {"from":…,"to":N} range inside the base64 filter params
+ *      (more than one range = could be year / mileage, so nothing is guessed).
+ */
+export function priceLimitFromUrl(searchUrl: string): number | null {
+  const url = new URL(searchUrl);
+  const segments = url.pathname.split("/").filter(Boolean);
+  for (const s of segments) {
+    const m = /^do-(\d+(?:\.\d+)?)(tr|mln)(?:-|$)/.exec(s);
+    if (m) return Math.round(Number(m[1]) * (m[2] === "mln" ? 1_000_000 : 1_000));
+  }
+  const ranges = new Set<number>();
+  for (const part of [...segments.flatMap((s) => s.split("-")), ...url.searchParams.values()]) {
+    if (part.length < 16) continue;
+    const decoded = Buffer.from(part.replace(/~/g, "+"), "base64url").toString("latin1");
+    for (const m of decoded.matchAll(/\{"from":\d+,"to":(\d+)\}/g)) ranges.add(Number(m[1]));
+  }
+  if (ranges.size !== 1) return null;
+  const value = [...ranges][0];
+  return value > 0 && value <= MAX_PRICE_LIMIT ? value : null;
+}
+
 /** Readable default name from the search url: the text query, else the last plain category slug. */
 export function suggestTrackerName(searchUrl: string, maxPrice: number): string {
   const url = new URL(searchUrl);

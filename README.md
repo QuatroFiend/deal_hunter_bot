@@ -12,8 +12,24 @@ Monitors Avito search results in Chrome on an Android emulator and sends new lis
 
 ## Telegram main menu
 
-`/start` or `/menu` shows the keyboard: **➕ Добавить товар** (link → max price → name, creates a `Tracker` with status `STARTING`), **📋 Мои трекеры** (card, pause/resume, soft delete), **📊 Статистика**, **⚙️ Настройки** (read-only for now). Code: `src/modules/bot/main-menu.ts`, link/price parsing: `src/modules/trackers/tracker-input.ts`.
-The monitor still watches only the hard-coded pilot tracker; trackers created from the chat are stored but not polled yet.
+`/start` or `/menu` shows the keyboard: **➕ Добавить товар** (link → max price, offered from the Avito price filter → name), **📋 Мои трекеры** (card, pause/resume, new link, retry, soft delete), **📊 Статистика**, **⚙️ Настройки** (read-only for now). Code: `src/modules/bot/main-menu.ts`, link/price parsing: `src/modules/trackers/tracker-input.ts`.
+
+## Tracker lifecycle
+
+`DRAFT → VALIDATING → BASELINE → ACTIVE`, plus `PAUSED`, `ERROR`, `DELETED` (`src/modules/trackers/tracker-status.ts`), stored in `trackers.status`.
+`android:monitor` takes every tracker from the DB and opens each link in one Chrome tab (`takeSnapshot({ navigate: true })`). New links are checked first; `assessSnapshot()` decides:
+
+| Page | Result |
+|---|---|
+| results with cards | baseline without alerts → `ACTIVE`, "✅ Трекер успешно запущен" |
+| valid but empty | `DRAFT`, offer: other link / start anyway (`BASELINE`) / delete |
+| not a results page, redirect off Avito | `DRAFT`, ask for another link |
+| load error (after one retry) | `ERROR`, "Проверить снова" |
+| cards unreadable | `ERROR`, HTML saved to `debug/`, logged |
+| IP check | everything stops until the check is passed |
+
+An `ACTIVE` tracker with 3 bad pages in a row goes to `ERROR`. A page where every card is unknown (monitor was off for hours) is stored silently as a fresh baseline.
+`TRACKER_GAP_SEC` (default 10) — pause between two page loads.
 
 ## Monitoring URLs: required params
 

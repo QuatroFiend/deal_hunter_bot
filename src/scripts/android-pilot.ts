@@ -56,7 +56,7 @@ async function storeInDb(snap: Snapshot) {
       console.log("[DB] tracker config changed -> new baseline");
     }
     const outcome = await processSnapshot(prisma, tracker, snap.result.cards, snap.capturedAt);
-    if (outcome.kind === "BASELINE") return console.log(`[DB] BASELINE saved ${outcome.saved} ids`);
+    if (outcome.kind === "BASELINE" || outcome.kind === "REBASELINE") return console.log(`[DB] ${outcome.kind} saved ${outcome.saved} ids`);
     console.log(`[DB] new ids: ${outcome.candidates.length}`);
     for (const c of outcome.candidates) {
       const k = c.classification;

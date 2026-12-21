@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hasRequiredSearchParams } from "../../src/marketplaces/avito/search-url.js";
-import { parseAvitoSearchUrl, parseMaxPrice, suggestTrackerName } from "../../src/modules/trackers/tracker-input.js";
+import { ANDROID_PILOT_TRACKER } from "../../src/pilot/tracker-config.js";
+import { parseAvitoSearchUrl, parseMaxPrice, priceLimitFromUrl, suggestTrackerName } from "../../src/modules/trackers/tracker-input.js";
 
 describe("parseAvitoSearchUrl", () => {
   it("adds required params and keeps filters", () => {
@@ -51,5 +52,21 @@ describe("suggestTrackerName", () => {
   });
   it("falls back to the last plain category slug", () => {
     expect(suggestTrackerName("https://www.avito.ru/all/telefony/mobilnye_telefony/apple/do-30tr-ASgBA", 30000)).toBe("Apple до 30 000 ₽");
+  });
+});
+
+describe("priceLimitFromUrl", () => {
+  it("reads the price slug (do-30tr)", () => {
+    expect(priceLimitFromUrl(ANDROID_PILOT_TRACKER.searchUrl)).toBe(30000);
+    expect(priceLimitFromUrl("https://www.avito.ru/moskva/avtomobili/do-1.5mln-ASgB")).toBe(1500000);
+  });
+  it("reads a single {from,to} range from the base64 filter", () => {
+    const f = Buffer.from('xx{"from":0,"to":45000}').toString("base64url");
+    expect(priceLimitFromUrl(`https://www.avito.ru/moskva/telefony?f=${f}`)).toBe(45000);
+  });
+  it("guesses nothing when there is no range or several ranges", () => {
+    expect(priceLimitFromUrl("https://www.avito.ru/moskva/telefony?q=iphone")).toBeNull();
+    const f = Buffer.from('{"from":2015,"to":2020}..{"from":0,"to":900000}').toString("base64url");
+    expect(priceLimitFromUrl(`https://www.avito.ru/moskva/avtomobili?f=${f}`)).toBeNull();
   });
 });

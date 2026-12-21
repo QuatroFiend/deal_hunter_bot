@@ -16,9 +16,17 @@ export interface NewCandidate {
 
 export type SnapshotOutcome =
   | { kind: "BASELINE"; saved: number }
+  | { kind: "REBASELINE"; saved: number } // every card on the page was unknown: baseline is stale, stored silently
   | { kind: "INCREMENTAL"; candidates: NewCandidate[] };
 
 const MARKETPLACE = "avito";
+
+/**
+ * With sort by date a full page of unknown ids means the tracker was not checked for a long time
+ * (monitor was off for hours), not that dozens of listings appeared in one interval: those ids are
+ * stored like a baseline, without alerts.
+ */
+export const STALE_PAGE_MIN_CARDS = 10;
 
 /**
  * Stores a VALID snapshot. First valid snapshot = baseline (no alerts).
@@ -79,8 +87,9 @@ export async function processSnapshot(
   const knownSet = new Set(known.map((m) => m.listingId));
   const fresh = cards.filter((c) => !knownSet.has(listingIdByExt.get(c.externalId)!));
 
-  // 3a. baseline
-  if (!tracker.baselineAt) {
+  // 3a. baseline (first snapshot, or a stale one: every card unknown)
+  const stale = !!tracker.baselineAt && cards.length >= STALE_PAGE_MIN_CARDS && fresh.length === cards.length;
+  if (!tracker.baselineAt || stale) {
     await prisma.trackerMatch.createMany({
       data: fresh.map((c) => ({
         trackerId: tracker.id,
@@ -93,6 +102,7 @@ export async function processSnapshot(
       })),
       skipDuplicates: true,
     });
+    if (stale) return { kind: "REBASELINE", saved: fresh.length };
     await prisma.tracker.update({ where: { id: tracker.id }, data: { baselineAt: now, status: "ACTIVE" } });
     return { kind: "BASELINE", saved: fresh.length };
   }
