@@ -48,6 +48,15 @@ export async function activatePage(port: number, id: string): Promise<void> {
   await fetch(`http://127.0.0.1:${port}/json/activate/${id}`, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
 }
 
+/** Opens a new tab in the same Chrome (Chrome 111+ wants PUT; older builds answer GET). */
+export async function newPage(port: number, url = "about:blank"): Promise<CdpTarget> {
+  const path = `http://127.0.0.1:${port}/json/new?${encodeURI(url)}`;
+  let res = await fetch(path, { method: "PUT", signal: AbortSignal.timeout(5_000) });
+  if (res.status === 405) res = await fetch(path, { signal: AbortSignal.timeout(5_000) });
+  if (!res.ok) throw new Error(`DevTools /json/new: HTTP ${res.status}`);
+  return (await res.json()) as CdpTarget;
+}
+
 export async function closePage(port: number, id: string): Promise<void> {
   await fetch(`http://127.0.0.1:${port}/json/close/${id}`, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
 }

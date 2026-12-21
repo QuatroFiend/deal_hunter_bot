@@ -1,0 +1,78 @@
+import { listPages, newPage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
+import { pickWorkTab, SlotTabGoneError, takeSnapshot, type Snapshot } from "./take-snapshot.js";
+
+/** Browser side of the multi-tab monitor: one tab per search slot, all in the same Chrome. */
+export interface SlotBrowser {
+  /** opens the link in the slot's own tab and reads the page */
+  load(slot: number, url: string): Promise<Snapshot>;
+  /** reads what the slot's tab shows now, without loading anything (IP check page) */
+  readCurrent(slot: number, readyTimeoutMs: number): Promise<Snapshot | null>;
+  /** CDP tab id per slot, for /status and logs */
+  tabs(): Record<number, string>;
+}
+
+export interface CdpSlotBrowserOptions {
+  cdpPort: number;
+  readyTimeoutMs?: number;
+  /** called before each page load (Android: wake the screen, a sleeping emulator stops rendering) */
+  beforeLoad?: () => Promise<void>;
+  /** opens a new tab when DevTools /json/new is refused (Android: am start opens one) */
+  openTabFallback?: () => Promise<void>;
+}
+
+export class CdpSlotBrowser implements SlotBrowser {
+  private readonly tabBySlot = new Map<number, string>();
+
+  constructor(private readonly opts: CdpSlotBrowserOptions) {}
+
+  tabs(): Record<number, string> {
+    return Object.fromEntries(this.tabBySlot);
+  }
+
+  /** The slot's tab: the one it used before, else a free tab of this Chrome (after a restart), else a new one. */
+  async tabFor(slot: number): Promise<string> {
+    const pages = await listPages(this.opts.cdpPort);
+    const known = this.tabBySlot.get(slot);
+    if (known && pages.some((p) => p.id === known)) return known;
+    this.tabBySlot.delete(slot);
+    const taken = new Set(this.tabBySlot.values());
+    const free = pages.filter((p) => !taken.has(p.id));
+    const tab = pickWorkTab(free) ?? (await this.openTab(pages));
+    this.tabBySlot.set(slot, tab.id);
+    return tab.id;
+  }
+
+  private async openTab(before: CdpTarget[]): Promise<CdpTarget> {
+    try {
+      return await newPage(this.opts.cdpPort);
+    } catch (e) {
+      if (!this.opts.openTabFallback) throw e;
+      await this.opts.openTabFallback();
+      const known = new Set([...before.map((p) => p.id), ...this.tabBySlot.values()]);
+      for (let i = 0; i < 50; i++) {
+        const fresh = (await listPages(this.opts.cdpPort)).find((p) => !known.has(p.id));
+        if (fresh) return fresh;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      throw new Error("could not open a tab for the slot");
+    }
+  }
+
+  async load(slot: number, url: string): Promise<Snapshot> {
+    await this.opts.beforeLoad?.();
+    const tabId = await this.tabFor(slot);
+    try {
+      return await takeSnapshot({ cdpPort: this.opts.cdpPort, searchUrl: url, navigate: true, tabId, readyTimeoutMs: this.opts.readyTimeoutMs });
+    } catch (e) {
+      this.tabBySlot.delete(slot); // closed or broken tab: the next load takes a fresh one
+      if (e instanceof SlotTabGoneError) throw new Error(`slot ${slot}: ${e.message}`);
+      throw e;
+    }
+  }
+
+  async readCurrent(slot: number, readyTimeoutMs: number): Promise<Snapshot | null> {
+    const tabId = this.tabBySlot.get(slot);
+    if (!tabId) return null;
+    return takeSnapshot({ cdpPort: this.opts.cdpPort, searchUrl: "https://www.avito.ru/", tabId, readyTimeoutMs }).catch(() => null);
+  }
+}

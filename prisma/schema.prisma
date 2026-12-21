@@ -20,6 +20,12 @@ model Tracker {
   baselineAt DateTime? @db.Timestamptz(3) // set only after a valid initial snapshot
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
 
+  // multi-tab monitor: logical search slot (one Chrome tab each); runtime state survives restarts
+  slot        Int?      @unique // 1..MONITOR_SLOTS; null = not placed (deleted, or every slot busy)
+  lastCheckAt DateTime? @map("last_check_at") @db.Timestamptz(3)
+  errorCount  Int       @default(0) @map("error_count") // consecutive bad pages / validation tries
+  lastError   String?   @map("last_error")
+
   matches TrackerMatch[]
 
   @@map("trackers")

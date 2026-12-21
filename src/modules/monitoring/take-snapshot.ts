@@ -36,7 +36,14 @@ export interface TakeSnapshotOptions {
   navigate?: boolean;
   /** no navigation: read whatever the work tab shows (e.g. while the IP check is open) */
   anyTab?: boolean;
+  /**
+   * Work in exactly this tab (CDP target id): the multi-tab monitor keeps one tab per search slot.
+   * Throws SlotTabGoneError when the tab was closed; the caller opens a new one.
+   */
+  tabId?: string;
 }
+
+export class SlotTabGoneError extends Error {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -74,7 +81,18 @@ export function pickWorkTab(pages: CdpTarget[]): CdpTarget | undefined {
   return onAvito ?? pages[0];
 }
 
-async function findTab(port: number, searchUrl: string, timeoutMs: number, anyTab = false): Promise<{ tab: CdpTarget; others: CdpTarget[] }> {
+async function findTab(
+  port: number,
+  searchUrl: string,
+  timeoutMs: number,
+  anyTab = false,
+  tabId?: string,
+): Promise<{ tab: CdpTarget; others: CdpTarget[] }> {
+  if (tabId) {
+    const tab = (await listPages(port)).find((t) => t.id === tabId);
+    if (!tab) throw new SlotTabGoneError(`tab ${tabId} is closed`);
+    return { tab, others: [] };
+  }
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const pages = await listPages(port);
@@ -94,7 +112,7 @@ async function findTab(port: number, searchUrl: string, timeoutMs: number, anyTa
  */
 export async function takeSnapshot(opts: TakeSnapshotOptions): Promise<Snapshot> {
   const t0 = Date.now();
-  const { tab, others } = await findTab(opts.cdpPort, opts.searchUrl, opts.findTabTimeoutMs ?? 10_000, opts.navigate || opts.anyTab);
+  const { tab, others } = await findTab(opts.cdpPort, opts.searchUrl, opts.findTabTimeoutMs ?? 10_000, opts.navigate || opts.anyTab, opts.tabId);
   const tFound = Date.now();
 
   if (opts.closeDuplicates) for (const o of others) await closePage(opts.cdpPort, o.id);

@@ -322,7 +322,7 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
         "<b>⚙️ Настройки</b>",
         "",
         `Часовой пояс: ${escapeHtml(opts.displayTz)}`,
-        `Интервал проверки: ${opts.intervalSec ? `${opts.intervalSec} с` : "задаётся в мониторе (PILOT_INTERVAL_SEC)"}`,
+        `Интервал проверки: ${opts.intervalSec ? `${opts.intervalSec} с` : "задаётся в мониторе (MONITOR_CYCLE_SEC)"}`,
         "",
         "Изменение настроек из чата появится позже.",
       ].join("\n"),
