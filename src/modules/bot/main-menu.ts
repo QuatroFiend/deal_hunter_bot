@@ -25,7 +25,8 @@ type Draft =
   | { step: "url" }
   | { step: "price"; url: string; fromFilter: number | null }
   | { step: "name"; url: string; maxPrice: number; suggested: string }
-  | { step: "relink"; trackerId: string };
+  | { step: "relink"; trackerId: string }
+  | { step: "relinkprice"; trackerId: string; url: string; fromFilter: number };
 
 export interface MainMenuOptions {
   displayTz: string;
@@ -245,6 +246,34 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
     return ctx.reply([`<b>Новая ссылка для «${escapeHtml(t.name)}»</b>`, "", LINK_HELP].join("\n"), { ...html, ...cancelKb });
   });
 
+  /** saves the new link (and limit) and only then queues the check */
+  async function applyRelink(ctx: Context, id: string, searchUrl: string, maxPrice: number | null) {
+    const old = await prisma.tracker.findUnique({ where: { id } });
+    if (!old || old.status === "DELETED") return showMenu(ctx, "Трекер не найден (возможно, уже удалён).");
+    const data: { searchUrl: string; baselineAt: null; status: string; maxPrice?: number; name?: string } = {
+      searchUrl,
+      baselineAt: null,
+      status: "VALIDATING",
+    };
+    if (maxPrice !== null && maxPrice !== old.maxPrice) {
+      data.maxPrice = maxPrice;
+      // keep a name like "Apple до 50 000 ₽" in step with the limit
+      if (old.name.includes(rub(old.maxPrice))) data.name = old.name.replace(rub(old.maxPrice), rub(maxPrice));
+    }
+    const t = await prisma.tracker.update({ where: { id }, data });
+    await ctx.reply(`🔎 Ссылка для «${escapeHtml(t.name)}» обновлена, лимит ${rub(t.maxPrice)}. Проверяю её. ${queued()}`, html);
+    return showMenu(ctx);
+  }
+
+  bot.action(/^rl:(filter|keep)$/, async (ctx) => {
+    const d = drafts.get(chatOf(ctx));
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+    if (d?.step !== "relinkprice") return ctx.answerCbQuery("Уже не актуально");
+    await ctx.answerCbQuery();
+    drafts.delete(chatOf(ctx));
+    return applyRelink(ctx, d.trackerId, d.url, ctx.match[1] === "filter" ? d.fromFilter : null);
+  });
+
   bot.action(/^tr:limit:(.+):(\d+)$/, async (ctx) => {
     const [, id, raw] = ctx.match;
     const maxPrice = Number(raw);
@@ -347,20 +376,45 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
       if (draft.step === "url") return askPrice(ctx, r.value);
 
       const id = draft.trackerId;
-      drafts.delete(chatOf(ctx));
       const dup = await findDuplicate(r.value, id);
-      if (dup) return showMenu(ctx, `Этот поиск уже отслеживается трекером «${dup.name}». Ссылка не изменена.`);
-      const t = await prisma.tracker.update({ where: { id }, data: { searchUrl: r.value, baselineAt: null, status: "VALIDATING" } });
-      await ctx.reply(`🔎 Ссылка для «${escapeHtml(t.name)}» обновлена, проверяю её. ${queued()}`, html);
-      // the new search may have another price filter: offer it, the old name/limit may no longer fit
+      if (dup) {
+        drafts.delete(chatOf(ctx));
+        return showMenu(ctx, `Этот поиск уже отслеживается трекером «${dup.name}». Ссылка не изменена.`);
+      }
+      const t = await prisma.tracker.findUnique({ where: { id } });
+      if (!t || t.status === "DELETED") {
+        drafts.delete(chatOf(ctx));
+        return showMenu(ctx, "Трекер не найден (возможно, уже удалён).");
+      }
+      // the new search may have another price filter: ask BEFORE saving, the check starts only after the answer
       const fromFilter = priceLimitFromUrl(r.value);
       if (fromFilter && fromFilter !== t.maxPrice) {
-        await ctx.reply(`В новой ссылке фильтр цены до ${rub(fromFilter)}, а лимит трекера ${rub(t.maxPrice)}. Обновить лимит?`, {
-          ...html,
-          ...Markup.inlineKeyboard([[Markup.button.callback(`👍 Лимит ${rub(fromFilter)}`, `tr:limit:${t.id}:${fromFilter}`)], [Markup.button.callback("Оставить как есть", "tr:noop")]]),
-        });
+        drafts.set(chatOf(ctx), { step: "relinkprice", trackerId: id, url: r.value, fromFilter });
+        return ctx.reply(
+          [
+            `В новой ссылке фильтр цены до ${rub(fromFilter)}, а лимит трекера ${rub(t.maxPrice)}.`,
+            "",
+            "Какой лимит оставить? Можно нажать кнопку или написать свою цену. Проверку ссылки начну после ответа.",
+          ].join("\n"),
+          {
+            ...html,
+            ...Markup.inlineKeyboard([
+              [Markup.button.callback(`👍 ${rub(fromFilter)} (из фильтра Avito)`, "rl:filter")],
+              [Markup.button.callback(`Оставить ${rub(t.maxPrice)}`, "rl:keep")],
+              [Markup.button.callback("✖️ Отмена", "add:cancel")],
+            ]),
+          },
+        );
       }
-      return showMenu(ctx);
+      drafts.delete(chatOf(ctx));
+      return applyRelink(ctx, id, r.value, null);
+    }
+
+    if (draft.step === "relinkprice") {
+      const r = parseMaxPrice(text);
+      if (!r.ok) return ctx.reply(r.error, cancelKb);
+      drafts.delete(chatOf(ctx));
+      return applyRelink(ctx, draft.trackerId, draft.url, r.value);
     }
 
     if (draft.step === "price") {
