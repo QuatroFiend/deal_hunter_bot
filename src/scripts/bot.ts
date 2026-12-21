@@ -1,6 +1,6 @@
 import { botEnv } from "../config/env.js";
 import { createPrisma } from "../infrastructure/database.js";
-import { registerMainMenu } from "../modules/bot/main-menu.js";
+import { NO_MONITOR_HINT, registerMainMenu } from "../modules/bot/main-menu.js";
 import { createOwnerBot } from "../modules/notifications/telegram.js";
 import { migrateLegacyStatuses } from "../modules/trackers/tracker-status.js";
 
@@ -32,4 +32,12 @@ await bot.telegram.setMyCommands([
   { command: "cancel", description: "Отменить добавление" },
 ]);
 console.log("bot started, menu is available in Telegram (/start). Ctrl+C to stop.");
+console.log("NOTE: links are NOT checked in this mode. Use `npm run android:monitor` to check and monitor trackers.");
+const waiting = await prisma.tracker.count({ where: { status: { in: ["VALIDATING", "BASELINE"] } } });
+if (waiting) {
+  console.log(`${waiting} tracker(s) wait for a link check`);
+  await bot.telegram
+    .sendMessage(env.TELEGRAM_CHAT_ID, `ℹ️ Трекеров ждут проверки ссылки: ${waiting}.${NO_MONITOR_HINT}`, { parse_mode: "HTML" })
+    .catch(() => {});
+}
 await bot.launch();

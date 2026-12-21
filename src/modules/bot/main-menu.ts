@@ -40,6 +40,13 @@ export interface MainMenuOptions {
 const html = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true } };
 const cancelKb = Markup.inlineKeyboard([Markup.button.callback("✖️ Отмена", "add:cancel")]);
 
+/** menu-only process (npm run bot): nobody opens links, say so plainly */
+export const NO_MONITOR_HINT = [
+  "",
+  "⚠️ Сейчас запущен только бот без мониторинга (<code>npm run bot</code>), поэтому открыть ссылку некому.",
+  "Остановите его (Ctrl+C) и запустите <code>npm run android:monitor</code>: в нём то же меню, и проверка начнётся сразу.",
+].join("\n");
+
 const LINK_HELP = [
   "1. Откройте Avito.",
   "2. Выберите интересующий товар.",
@@ -57,7 +64,7 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
   const queued = () =>
     opts.onTrackersChanged
       ? (opts.onTrackersChanged() ?? "Обычно это занимает до минуты, результат пришлю сюда.")
-      : "Мониторинг сейчас не запущен: проверю ссылку, как только он стартует.";
+      : NO_MONITOR_HINT;
 
   bot.command(["start", "menu"], (ctx) => {
     drafts.delete(chatOf(ctx));
@@ -179,6 +186,7 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
       `Создан: ${fmt(t.createdAt)}`,
       `Baseline: ${t.baselineAt ? fmt(t.baselineAt) : "ещё нет"}`,
       `Объявлений найдено: ${t._count.matches}, уведомлений: ${alerted}`,
+      ...(!opts.onTrackersChanged && (t.status === "VALIDATING" || t.status === "BASELINE") ? [NO_MONITOR_HINT] : []),
     ].join("\n");
     return { text, kb: trackerCardKeyboard(t) };
   }
@@ -235,6 +243,24 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
     if (!t || t.status === "DELETED") return editCard(ctx, id);
     drafts.set(chatOf(ctx), { step: "relink", trackerId: id });
     return ctx.reply([`<b>Новая ссылка для «${escapeHtml(t.name)}»</b>`, "", LINK_HELP].join("\n"), { ...html, ...cancelKb });
+  });
+
+  bot.action(/^tr:limit:(.+):(\d+)$/, async (ctx) => {
+    const [, id, raw] = ctx.match;
+    const maxPrice = Number(raw);
+    const t = await prisma.tracker.findUnique({ where: { id } });
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
+    if (!t || t.status === "DELETED") return ctx.answerCbQuery("Трекер не найден");
+    // keep a name like "Apple до 50 000 ₽" in step with the limit
+    const name = t.name.includes(rub(t.maxPrice)) ? t.name.replace(rub(t.maxPrice), rub(maxPrice)) : t.name;
+    await prisma.tracker.update({ where: { id }, data: { maxPrice, name } });
+    await ctx.answerCbQuery("Лимит обновлён");
+    return ctx.reply(`Лимит «${escapeHtml(name)}»: ${rub(maxPrice)}.`, html);
+  });
+
+  bot.action("tr:noop", async (ctx) => {
+    await ctx.answerCbQuery("Оставил как есть");
+    await ctx.editMessageReplyMarkup(undefined).catch(() => {});
   });
 
   bot.action(/^tr:del:(.+)$/, async (ctx) => {
@@ -326,6 +352,14 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
       if (dup) return showMenu(ctx, `Этот поиск уже отслеживается трекером «${dup.name}». Ссылка не изменена.`);
       const t = await prisma.tracker.update({ where: { id }, data: { searchUrl: r.value, baselineAt: null, status: "VALIDATING" } });
       await ctx.reply(`🔎 Ссылка для «${escapeHtml(t.name)}» обновлена, проверяю её. ${queued()}`, html);
+      // the new search may have another price filter: offer it, the old name/limit may no longer fit
+      const fromFilter = priceLimitFromUrl(r.value);
+      if (fromFilter && fromFilter !== t.maxPrice) {
+        await ctx.reply(`В новой ссылке фильтр цены до ${rub(fromFilter)}, а лимит трекера ${rub(t.maxPrice)}. Обновить лимит?`, {
+          ...html,
+          ...Markup.inlineKeyboard([[Markup.button.callback(`👍 Лимит ${rub(fromFilter)}`, `tr:limit:${t.id}:${fromFilter}`)], [Markup.button.callback("Оставить как есть", "tr:noop")]]),
+        });
+      }
       return showMenu(ctx);
     }
 
