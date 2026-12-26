@@ -7,6 +7,7 @@ Monitors Avito search results in Chrome on an Android emulator and sends new lis
 - `npm run android:pilot` — one snapshot of the search (add `-- --db` to store it)
 - `npm run android:monitor` — long-running multi-tab monitor (see below): every tracker in its own Chrome tab, full cycle every `MONITOR_CYCLE_SEC` (default 120, min 60), stores to DB, alerts in Telegram
 - `npm run db:deploy` — apply new migrations (needed once after pulling the multi-tab monitor: adds `trackers.slot`, `last_check_at`, `error_count`, `last_error`)
+  (A4.4 adds `trackers.category`, `catalog_layout`; `android:monitor` and `bot` refuse to start without them)
 - `npm run db:show` — trackers, match statuses, latest listings
 - `npm run tg:hello` — find your `TELEGRAM_CHAT_ID` / send a test alert
 - `npm run bot` — Telegram bot with the main menu only (no emulator). Don't run it together with `android:monitor`: the monitor already includes the same menu and both poll one token
@@ -31,6 +32,18 @@ Monitors Avito search results in Chrome on an Android emulator and sends new lis
 
 An `ACTIVE` tracker with 3 bad pages in a row (including a redirect off Avito or a tab that did not open the page) goes to `ERROR`; the other trackers keep running. A page where every card is unknown (monitor was off for hours) is stored silently as a fresh baseline.
 `TRACKER_GAP_SEC` (default 10) — pause between two page loads.
+
+## Categories and catalog parsers
+
+Supported categories: phones (`/telefony/`) and cars (`/avtomobili/`), decided by whole path segments of the link (`src/marketplaces/avito/category-detector.ts`). The bot refuses a link of another category before saving anything; trackers of other categories created earlier keep running.
+
+The parser is picked by the markup, not by the category (`src/marketplaces/avito/catalog/`):
+
+1. `parser-router.ts` tries the parser of the layout stored for the tracker (`trackers.catalog_layout`).
+2. If some card does not fit it, or nothing is stored yet, `layout-detector.ts` looks at the marker sets inside the cards (title + price + link of one layout, nothing of the other): `GRID`, `RICH` or `UNKNOWN`.
+3. `grid.parser.ts` / `rich.parser.ts` read each card on its own (`card-reader.ts`). On a mixed page every clear card is read by its own parser; unclear ones are skipped with a warning, and if more than half cannot be read the page is an error.
+
+Listing links without readable cards are `PARSE_ERROR` (an error of that cycle), only a page without listings is `EMPTY`. Category and layout are stored after a page was read successfully; changing them never touches the baseline or the history. The layout goes to the log and the database only, never to Telegram.
 
 ## Multi-tab monitoring (pilot)
 

@@ -10,6 +10,9 @@ export interface SearchCard {
   price: number | null; // null = unknown format, must not be alerted
   timeRaw: string | null; // "1 час назад" — diagnostic only
   position: number; // 1-based position on the page
+  // mobile cards, present only when the card shows them
+  specifications?: string; // "Бензин 1.4 (94 л.с.), механика, передний, седан"
+  location?: string;
 }
 
 export type SearchPageResult =

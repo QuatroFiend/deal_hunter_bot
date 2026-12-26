@@ -1,4 +1,6 @@
 import type { PrismaClient, Tracker } from "../../generated/prisma/client.js";
+import type { CatalogLayout } from "../../marketplaces/avito/catalog/layout-detector.js";
+import { detectCategory } from "../../marketplaces/avito/category-detector.js";
 import { trackerMessages, type BotMessage } from "../bot/tracker-messages.js";
 import { escapeHtml, formatPreliminaryAlert } from "../notifications/alert-format.js";
 import { assessSnapshot, type Assessment } from "./assess-snapshot.js";
@@ -278,10 +280,12 @@ export class MultiSlotMonitor {
     if (this.state !== "RUNNING" || this.stopping) return false;
     const ss = this.slotStats.get(slot)!;
     this.log(`slot ${slot}: ${t.status} ${t.key} «${t.name}»`);
+    const category = detectCategory(t.searchUrl);
+    if (t.status !== "ACTIVE" || category !== t.category) this.log(`  [TRACKER] Category detected: ${category}`);
 
     let snap: Snapshot;
     try {
-      snap = await this.browser.load(slot, t.searchUrl);
+      snap = await this.browser.load(slot, t.searchUrl, t.catalogLayout as CatalogLayout);
       this.browserErrors = 0;
     } catch (e) {
       const msg = (e as Error).message;
@@ -324,6 +328,7 @@ export class MultiSlotMonitor {
       a = assessSnapshot(again);
     }
     ss.lastResult = a.kind;
+    if (a.kind === "OK" || a.kind === "PARSE_ERROR") this.logCatalog(snap, t.catalogLayout);
 
     try {
       if (t.status === "ACTIVE") await this.monitorActive(t, snap, a, ss);
@@ -337,6 +342,30 @@ export class MultiSlotMonitor {
 
   private markChecked(t: Tracker) {
     return this.prisma.tracker.update({ where: { id: t.id }, data: { lastCheckAt: new Date(this.now()) } }).catch(() => {});
+  }
+
+  /** Log only: the layout means nothing to the user and is never sent to Telegram. */
+  private logCatalog({ catalog: c }: Snapshot, known: string) {
+    const was = known !== "UNKNOWN" && known !== c.layout ? ` (was ${known})` : "";
+    this.log(`  [PARSER] Catalog layout detected: ${c.layout}${c.mixed ? ", mixed page" : ""}${was}`);
+    this.log(`  [PARSER] Selected parser: ${c.parsers.join(" + ") || "none"}`);
+    this.log(`  [PARSER] Cards detected: ${c.cardsDetected}`);
+    this.log(`  [PARSER] Valid listings: ${c.validListings}`);
+    this.log(`  [PARSER] Duplicates removed: ${c.duplicates}`);
+    this.log(`  [PARSER] Parse duration: ${c.durationMs.toFixed(1)}ms`);
+  }
+
+  /**
+   * Category and layout to store after a page was read successfully; only what changed. Also fills in
+   * trackers created before these fields existed. Baseline and history do not depend on either.
+   */
+  private learned(t: Tracker, snap: Snapshot): { category?: string; catalogLayout?: string } {
+    const category = detectCategory(t.searchUrl);
+    const { layout } = snap.catalog;
+    return {
+      ...(category !== t.category ? { category } : {}),
+      ...(layout !== "UNKNOWN" && layout !== t.catalogLayout ? { catalogLayout: layout } : {}),
+    };
   }
 
   private async setStatus(t: Tracker, status: string, lastError: string | null = null) {
@@ -367,7 +396,7 @@ export class MultiSlotMonitor {
     const emptyAllowed = t.status === "BASELINE"; // the user pressed "start anyway"
     if (snap && (a.kind === "OK" || (a.kind === "EMPTY" && emptyAllowed))) {
       const cards = a.kind === "OK" ? a.cards : [];
-      await this.prisma.tracker.update({ where: { id: t.id }, data: { status: "BASELINE", errorCount: 0, lastError: null } });
+      await this.prisma.tracker.update({ where: { id: t.id }, data: { status: "BASELINE", errorCount: 0, lastError: null, ...this.learned(t, snap) } });
       const outcome = await processSnapshot(this.prisma, { id: t.id, maxPrice: t.maxPrice, baselineAt: null }, cards, snap.capturedAt);
       const saved = outcome.kind === "BASELINE" ? outcome.saved : 0;
       this.stats.startedTrackers++;
@@ -438,7 +467,8 @@ export class MultiSlotMonitor {
         if (t.errorCount) await this.prisma.tracker.update({ where: { id: t.id }, data: { errorCount: 0, lastError: null } });
         return this.log(`  ${t.key}: empty result page — nothing to do`);
     }
-    if (t.errorCount) await this.prisma.tracker.update({ where: { id: t.id }, data: { errorCount: 0, lastError: null } });
+    const changes = { ...(t.errorCount ? { errorCount: 0, lastError: null } : {}), ...this.learned(t, snap) };
+    if (Object.keys(changes).length) await this.prisma.tracker.update({ where: { id: t.id }, data: changes });
     if (a.warnings.length) this.log(`  ${t.key}: parser warnings:`, a.warnings.join("; "));
 
     const now = snap.capturedAt;
@@ -456,6 +486,7 @@ export class MultiSlotMonitor {
       return;
     }
 
+    this.log(`  [MONITOR] New listings: ${outcome.candidates.length}`);
     this.log(`  ${t.key}: ok, new=${outcome.candidates.length} (${timing})`);
     for (const c of outcome.candidates) {
       if (c.classification.kind !== "ALERT") {

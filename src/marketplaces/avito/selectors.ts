@@ -21,11 +21,36 @@ export const MOBILE_SEARCH = {
   list: '[data-marker="items/list"]',
   // an `item`, or a wrapper that has no `item` inside (never both for one listing)
   card: ':is([data-marker="item"], [data-marker^="item-wrapper("]:not(:has([data-marker="item"])))',
+  promo: '[data-marker="new-item"]',
   link: '[data-marker="item/link"]',
-  title: '[data-marker="titleLabelGrid"], [data-marker="titleLabelRich"]',
-  price: '[data-marker="priceLabelGrid"], [data-marker="priceLabelRich"]',
-  date: '[data-marker="sortTimeGrid"], [data-marker="dateLabelRich"]',
 } as const;
+
+export interface CardMarkers {
+  title: string;
+  /** the current price only; `oldPrice…` and `monthlyPaymentContainerRich` are separate markers */
+  price: string;
+  // the rest is missing on some cards, which is normal
+  date: string;
+  location: string;
+  specifications?: string;
+}
+
+/** Texts inside a card, per layout. Location is one of two markers, whichever the card has. */
+export const CARD_LAYOUTS: Record<"GRID" | "RICH", CardMarkers> = {
+  GRID: {
+    title: '[data-marker="titleLabelGrid"]',
+    price: '[data-marker="priceLabelGrid"]',
+    date: '[data-marker="sortTimeGrid"]',
+    location: '[data-marker="geoReferenceLeftLabel"], [data-marker="addressLabel"]',
+  },
+  RICH: {
+    title: '[data-marker="titleLabelRich"]',
+    price: '[data-marker="priceLabelRich"]',
+    date: '[data-marker="dateLabelRich"]',
+    location: '[data-marker="geoReferenceLeftLabel"], [data-marker="addressLabel"]',
+    specifications: '[data-marker="specificationsLabelRich"]',
+  },
+};
 
 export const AVITO_ORIGIN = "https://www.avito.ru";
 export const ALLOWED_HOSTS = new Set(["www.avito.ru", "avito.ru", "m.avito.ru"]);

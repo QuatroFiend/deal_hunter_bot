@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { PrismaClient } from "../../src/generated/prisma/client.js";
+import type { CatalogLayout } from "../../src/marketplaces/avito/catalog/layout-detector.js";
 import type { BotMessage } from "../../src/modules/bot/tracker-messages.js";
 import { DEFAULT_MONITOR_CONFIG, MultiSlotMonitor, type MonitorConfig } from "../../src/modules/monitoring/multi-slot-monitor.js";
 import type { SlotBrowser } from "../../src/modules/monitoring/slot-browser.js";
@@ -8,32 +9,38 @@ import { analyzeSnapshotHtml, type Snapshot } from "../../src/modules/monitoring
 /** Fake Chrome with one tab per slot serving local fixture pages, and a monitor wired to it (fake clock, no Telegram). */
 export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 export const SERP = fixture("avito-mobile-search-trimmed.html");
+export const CARS = fixture("avito-mobile-cars-trimmed.html");
 export const FIREWALL = fixture("avito-firewall.html");
 export const URL_A = "https://www.avito.ru/moskva/telefony/iphone?presentationType=serp&s=104";
 export const URL_B = "https://www.avito.ru/moskva/noutbuki/macbook?presentationType=serp&s=104";
 export const URL_C = "https://www.avito.ru/moskva/planshety/ipad?presentationType=serp&s=104";
+export const URL_CARS = "https://www.avito.ru/vladimirskaya_oblast/avtomobili/chevrolet/lacetti-ASgB?presentationType=serp&s=104";
 /** the same page with one listing replaced by a new one (id and link), first position */
 export const withNewListing = (html: string, newId: string) => html.replaceAll("8572989949", newId);
+export const withNewCar = (html: string, newId: string) => html.replaceAll("8538120559", newId);
 
 export class FixtureChrome implements SlotBrowser {
   pages = new Map<string, string | Error>();
   loads: { slot: number; url: string }[] = [];
+  /** layout the monitor passed with each load */
+  knownLayouts: (CatalogLayout | undefined)[] = [];
   inflight = 0;
   maxInflight = 0;
   /** what readCurrent sees (the IP check scenario); null = nothing */
   current: string | null = null;
   constructor(readonly clock?: { now: number }) {}
 
-  async load(slot: number, url: string): Promise<Snapshot> {
+  async load(slot: number, url: string, knownLayout?: CatalogLayout): Promise<Snapshot> {
     this.inflight++;
     this.maxInflight = Math.max(this.maxInflight, this.inflight);
     try {
       await new Promise((r) => setTimeout(r, 5)); // a page load takes time: overlaps would show up
       this.loads.push({ slot, url });
+      this.knownLayouts.push(knownLayout);
       const page = this.pages.get(url);
       if (page instanceof Error) throw page;
       if (page === undefined) throw new Error(`no fixture for ${url}`);
-      return snapshotOf(url, page, slot, this.clock);
+      return snapshotOf(url, page, slot, this.clock, knownLayout);
     } finally {
       this.inflight--;
     }
@@ -52,12 +59,12 @@ export class FixtureChrome implements SlotBrowser {
   }
 }
 
-export const snapshotOf = (url: string, html: string, slot: number, clock?: { now: number }): Snapshot => ({
+export const snapshotOf = (url: string, html: string, slot: number, clock?: { now: number }, knownLayout?: CatalogLayout): Snapshot => ({
   capturedAt: clock ? new Date(clock.now) : new Date(),
   tabId: `tab-${slot}`,
   pageUrl: url,
   html,
-  ...analyzeSnapshotHtml(html),
+  ...analyzeSnapshotHtml(html, knownLayout),
   timings: { findTabMs: 0, readyMs: 0, readMs: 0 },
   timedOut: false,
   docLoaded: true,

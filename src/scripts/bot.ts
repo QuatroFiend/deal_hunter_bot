@@ -1,5 +1,5 @@
 import { botEnv } from "../config/env.js";
-import { createPrisma } from "../infrastructure/database.js";
+import { assertSchemaUpToDate, createPrisma } from "../infrastructure/database.js";
 import { NO_MONITOR_HINT, registerMainMenu } from "../modules/bot/main-menu.js";
 import { createOwnerBot } from "../modules/notifications/telegram.js";
 import { migrateLegacyStatuses } from "../modules/trackers/tracker-status.js";
@@ -14,6 +14,7 @@ import { migrateLegacyStatuses } from "../modules/trackers/tracker-status.js";
 const env = botEnv();
 if (!env.TELEGRAM_CHAT_ID) throw new Error("TELEGRAM_CHAT_ID is required (run npm run tg:hello first)");
 const prisma = createPrisma();
+await assertSchemaUpToDate(prisma);
 await migrateLegacyStatuses(prisma);
 const bot = createOwnerBot(env.BOT_TOKEN, env.TELEGRAM_CHAT_ID);
 registerMainMenu(bot, prisma, { displayTz: env.DISPLAY_TZ });

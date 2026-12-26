@@ -15,7 +15,7 @@ try {
   for (const t of await prisma.tracker.findMany({ orderBy: { createdAt: "asc" } })) {
     const byStatus = await prisma.trackerMatch.groupBy({ by: ["processingStatus"], where: { trackerId: t.id }, _count: true });
     console.log(`== ${t.key}  "${t.name}"`);
-    console.log(`   status=${t.status} maxPrice=${t.maxPrice} baselineAt=${t.baselineAt?.toISOString() ?? "—"}`);
+    console.log(`   status=${t.status} maxPrice=${t.maxPrice} baselineAt=${t.baselineAt?.toISOString() ?? "—"} category=${t.category} layout=${t.catalogLayout}`);
     console.log(`   matches: ${byStatus.map((s) => `${s.processingStatus}=${s._count}`).join(", ") || "none"}`);
 
     const last = await prisma.trackerMatch.findMany({

@@ -26,6 +26,10 @@ model Tracker {
   errorCount  Int       @default(0) @map("error_count") // consecutive bad pages / validation tries
   lastError   String?   @map("last_error")
 
+  // UNKNOWN = not determined yet: filled by the monitor on the next page it reads successfully
+  category      String @default("UNKNOWN") // PHONES, CARS, UNKNOWN; from the link
+  catalogLayout String @default("UNKNOWN") @map("catalog_layout") // GRID, RICH, UNKNOWN; from the cards, picks the parser
+
   matches TrackerMatch[]
 
   @@map("trackers")

@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { samePage } from "../../src/infrastructure/android/chrome-cdp.js";
-import { parseMobileSearchPage } from "../../src/marketplaces/avito/mobile-search-parser.js";
+import { parseCatalogPage } from "../../src/marketplaces/avito/catalog/parser-router.js";
 import { analyzeSnapshotHtml } from "../../src/modules/monitoring/take-snapshot.js";
 
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 const MOBILE = fixture("avito-mobile-search-trimmed.html");
 
-describe("parseMobileSearchPage — trimmed real page from Chrome on Android", () => {
-  const res = parseMobileSearchPage(MOBILE);
+describe("parseCatalogPage — trimmed real page from Chrome on Android", () => {
+  const res = parseCatalogPage(MOBILE).result;
   if (res.status !== "OK") throw new Error(`expected OK, got ${res.status}`);
   const byId = new Map(res.cards.map((c) => [c.externalId, c]));
 
@@ -21,6 +21,7 @@ describe("parseMobileSearchPage — trimmed real page from Chrome on Android", (
       priceRaw: "30 000 ₽",
       price: 30000,
       timeRaw: "1 час назад",
+      location: "Москва",
       position: 1,
     });
     expect(byId.get("8627039912")?.position).toBe(8); // first card after the promo widget
@@ -37,8 +38,8 @@ describe("parseMobileSearchPage — trimmed real page from Chrome on Android", (
   });
 });
 
-describe("parseMobileSearchPage — cars section (rich cards, no `item` marker)", () => {
-  const res = parseMobileSearchPage(fixture("avito-mobile-cars-trimmed.html"));
+describe("parseCatalogPage — cars section (rich cards, no `item` marker)", () => {
+  const res = parseCatalogPage(fixture("avito-mobile-cars-trimmed.html")).result;
   if (res.status !== "OK") throw new Error(`expected OK, got ${res.status}`);
 
   it("reads every card with id, title and price", () => {
@@ -51,23 +52,25 @@ describe("parseMobileSearchPage — cars section (rich cards, no `item` marker)"
       priceRaw: "280 000 ₽",
       price: 280000,
       timeRaw: "3 дня назад",
+      specifications: "Бензин 1.4 (94 л.с.), механика, передний, седан",
+      location: "Ковров",
       position: 1,
     });
     for (const c of res.cards) expect(c.price).toBeGreaterThan(0);
   });
 });
 
-describe("parseMobileSearchPage — degraded pages", () => {
+describe("parseCatalogPage — degraded pages", () => {
   it("listing links in unknown cards -> BROKEN, not EMPTY", () => {
     const html = fixture("avito-mobile-cars-trimmed.html").replace(/item-wrapper\(/g, "future-card(");
-    const res = parseMobileSearchPage(html);
+    const res = parseCatalogPage(html).result;
     expect(res.status).toBe("BROKEN");
     expect(res.warnings[0]).toContain("unknown card layout");
   });
 
   it("card without link is a warning, not a crash", () => {
     const html = MOBILE.replace(/<a data-marker="item\/link"[^>]*><\/a>/, "");
-    const res = parseMobileSearchPage(html);
+    const res = parseCatalogPage(html).result;
     expect(res.status).toBe("OK");
     if (res.status !== "OK") return;
     expect(res.cards).toHaveLength(9);
@@ -75,11 +78,11 @@ describe("parseMobileSearchPage — degraded pages", () => {
   });
 
   it("no items block -> NO_SERP", () => {
-    expect(parseMobileSearchPage(fixture("avito-firewall.html")).status).toBe("NO_SERP");
+    expect(parseCatalogPage(fixture("avito-firewall.html")).result.status).toBe("NO_SERP");
   });
 
   it("items block without cards -> EMPTY", () => {
-    expect(parseMobileSearchPage('<div data-marker="items"><div data-marker="items/list"></div></div>').status).toBe("EMPTY");
+    expect(parseCatalogPage('<div data-marker="items"><div data-marker="items/list"></div></div>').result.status).toBe("EMPTY");
   });
 });
 

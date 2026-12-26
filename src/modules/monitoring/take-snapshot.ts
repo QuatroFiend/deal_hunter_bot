@@ -1,16 +1,15 @@
 import { activatePage, CdpPage, closePage, listPages, samePage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
-import { parseMobileSearchPage } from "../../marketplaces/avito/mobile-search-parser.js";
+import type { CatalogLayout } from "../../marketplaces/avito/catalog/layout-detector.js";
+import { parseCatalogPage, type CatalogParse } from "../../marketplaces/avito/catalog/parser-router.js";
 import { detectPageState, type PageState } from "../../marketplaces/avito/page-state.js";
-import type { SearchPageResult } from "../../marketplaces/avito/search-parser.js";
 import { ALLOWED_HOSTS, FIREWALL, MOBILE_SEARCH } from "../../marketplaces/avito/selectors.js";
 
-export interface Snapshot {
+export interface Snapshot extends CatalogParse {
   capturedAt: Date;
   tabId: string;
   pageUrl: string;
   html: string;
   pageState: PageState;
-  result: SearchPageResult;
   timings: { findTabMs: number; readyMs: number; readMs: number };
   /** Page was still not showing results or the check page when the wait ran out. */
   timedOut: boolean;
@@ -41,6 +40,8 @@ export interface TakeSnapshotOptions {
    * Throws SlotTabGoneError when the tab was closed; the caller opens a new one.
    */
   tabId?: string;
+  /** card layout this search had before: its parser is tried first */
+  knownLayout?: CatalogLayout;
 }
 
 export class SlotTabGoneError extends Error {}
@@ -65,8 +66,8 @@ const READY_PROBE = `(() => {
 })()`;
 
 /** Pure part: HTML -> page state + parsed cards. */
-export function analyzeSnapshotHtml(html: string): { pageState: PageState; result: SearchPageResult } {
-  return { pageState: detectPageState(html), result: parseMobileSearchPage(html) };
+export function analyzeSnapshotHtml(html: string, knownLayout?: CatalogLayout): { pageState: PageState } & CatalogParse {
+  return { pageState: detectPageState(html), ...parseCatalogPage(html, knownLayout) };
 }
 
 /** The tab the monitor works in: an Avito tab (newest first), else any page tab. */
@@ -154,7 +155,7 @@ export async function takeSnapshot(opts: TakeSnapshotOptions): Promise<Snapshot>
       tabId: tab.id,
       pageUrl: href,
       html,
-      ...analyzeSnapshotHtml(html),
+      ...analyzeSnapshotHtml(html, opts.knownLayout),
       timings: { findTabMs: tFound - t0, readyMs: tReady - tFound, readMs: tRead - tReady },
       timedOut,
       docLoaded: loaded,

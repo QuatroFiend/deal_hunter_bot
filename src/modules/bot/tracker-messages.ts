@@ -1,5 +1,6 @@
 import { Markup } from "telegraf";
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from "telegraf/types";
+import { detectCategory, type TrackerCategory } from "../../marketplaces/avito/category-detector.js";
 import { escapeHtml, rub } from "../notifications/alert-format.js";
 
 /** A message ready for bot.telegram.sendMessage / ctx.reply (HTML). */
@@ -35,12 +36,27 @@ const btn = {
 
 const title = (t: TrackerInfo) => `<b>${escapeHtml(t.name)}</b>`;
 
+const CATEGORY_LABEL: Record<TrackerCategory, string | null> = { PHONES: "Телефоны", CARS: "Автомобили", UNKNOWN: null };
+/** no line for trackers of other categories created before categories existed */
+const categoryLine = (t: TrackerInfo) => {
+  const label = CATEGORY_LABEL[detectCategory(t.searchUrl)];
+  return label ? [`Категория: ${label}`] : [];
+};
+
+/** The link itself is fine, but its category is not supported: nothing is saved. */
+export const UNSUPPORTED_CATEGORY = [
+  "❌ Эта категория Avito пока не поддерживается.",
+  "",
+  "Сейчас я умею следить за телефонами и автомобилями. Выберите на Avito одну из этих категорий, настройте фильтры и пришлите ссылку на поиск.",
+].join("\n");
+
 export const trackerMessages = {
   started: (t: TrackerInfo, count: number): BotMessage => ({
     text: [
       "✅ <b>Трекер успешно запущен</b>",
       "",
       `Товар: ${title(t)}`,
+      ...categoryLine(t),
       `Лимит: ${rub(t.maxPrice)}`,
       `Объявлений при запуске: ${count}`,
       `Статус: ${STATUS_LABEL.ACTIVE}`,

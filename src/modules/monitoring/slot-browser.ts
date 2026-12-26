@@ -1,10 +1,11 @@
 import { CdpPage, DevtoolsUnavailableError, listPages, newPage, type CdpTarget } from "../../infrastructure/android/chrome-cdp.js";
+import type { CatalogLayout } from "../../marketplaces/avito/catalog/layout-detector.js";
 import { pickWorkTab, SlotTabGoneError, takeSnapshot, type Snapshot } from "./take-snapshot.js";
 
 /** Browser side of the multi-tab monitor: one tab per search slot, all in the same Chrome. */
 export interface SlotBrowser {
-  /** opens the link in the slot's own tab and reads the page */
-  load(slot: number, url: string): Promise<Snapshot>;
+  /** opens the link in the slot's own tab and reads the page (knownLayout: the parser to try first) */
+  load(slot: number, url: string, knownLayout?: CatalogLayout): Promise<Snapshot>;
   /** reads what the slot's tab shows now, without loading anything (IP check page) */
   readCurrent(slot: number, readyTimeoutMs: number): Promise<Snapshot | null>;
   /** CDP tab id per slot, for /status and logs */
@@ -66,7 +67,7 @@ export class CdpSlotBrowser implements SlotBrowser {
     }
   }
 
-  async load(slot: number, url: string): Promise<Snapshot> {
+  async load(slot: number, url: string, knownLayout?: CatalogLayout): Promise<Snapshot> {
     await this.opts.beforeLoad?.();
     let tabId: string;
     try {
@@ -78,7 +79,7 @@ export class CdpSlotBrowser implements SlotBrowser {
       tabId = await this.tabFor(slot);
     }
     try {
-      return await takeSnapshot({ cdpPort: this.opts.cdpPort, searchUrl: url, navigate: true, tabId, readyTimeoutMs: this.opts.readyTimeoutMs });
+      return await takeSnapshot({ cdpPort: this.opts.cdpPort, searchUrl: url, navigate: true, tabId, knownLayout, readyTimeoutMs: this.opts.readyTimeoutMs });
     } catch (e) {
       this.tabBySlot.delete(slot); // closed or broken tab: the next load takes a fresh one
       if (e instanceof SlotTabGoneError) throw new Error(`slot ${slot}: ${e.message}`);

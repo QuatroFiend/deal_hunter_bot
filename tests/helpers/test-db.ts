@@ -20,8 +20,8 @@ export function testDatabaseUrl(suffix = ""): string | null {
 
 const client = (url: string) => new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 
-/** suffix: one database per test file, since vitest runs files in parallel */
-export async function openTestDatabase(suffix = ""): Promise<{ prisma: PrismaClient | null; reason: string }> {
+/** suffix: one database per test file, since vitest runs files in parallel; migrate: false = the test applies migrations itself */
+export async function openTestDatabase(suffix = "", { migrate = true } = {}): Promise<{ prisma: PrismaClient | null; reason: string }> {
   const url = testDatabaseUrl(suffix);
   if (!url) return { prisma: null, reason: "no TEST_DATABASE_URL and DATABASE_URL is not local" };
   const name = new URL(url).pathname.slice(1);
@@ -37,10 +37,12 @@ export async function openTestDatabase(suffix = ""): Promise<{ prisma: PrismaCli
   } finally {
     await a.$disconnect().catch(() => {});
   }
-  execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], {
-    env: { ...process.env, DATABASE_URL: url },
-    stdio: "pipe",
-  });
+  if (migrate) {
+    execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], {
+      env: { ...process.env, DATABASE_URL: url },
+      stdio: "pipe",
+    });
+  }
   return { prisma: client(url), reason: "" };
 }
 

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { _android as android, type AndroidDevice } from "playwright";
 import { androidEnv, botEnv } from "../config/env.js";
 import { forwardChromeDevtools, listPages, waitForDevtools } from "../infrastructure/android/chrome-cdp.js";
-import { createPrisma } from "../infrastructure/database.js";
+import { assertSchemaUpToDate, createPrisma } from "../infrastructure/database.js";
 import { DEFAULT_MONITOR_CONFIG, MultiSlotMonitor } from "../modules/monitoring/multi-slot-monitor.js";
 import { CdpSlotBrowser } from "../modules/monitoring/slot-browser.js";
 import type { Snapshot } from "../modules/monitoring/take-snapshot.js";
@@ -75,6 +75,7 @@ async function saveDebug(snap: Snapshot | null, tag: string) {
 
 // ---------- db / telegram ----------
 const prisma = createPrisma();
+await assertSchemaUpToDate(prisma);
 const migrated = await migrateLegacyStatuses(prisma);
 if (migrated) log(`${migrated} tracker(s) with old statuses moved to the new lifecycle`);
 

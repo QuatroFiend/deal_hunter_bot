@@ -1,9 +1,10 @@
 import { Markup, type Context, type Telegraf } from "telegraf";
 import type { PrismaClient } from "../../generated/prisma/client.js";
+import { detectCategory } from "../../marketplaces/avito/category-detector.js";
 import { escapeHtml, rub } from "../notifications/alert-format.js";
 import { newTrackerKey, parseAvitoSearchUrl, parseMaxPrice, priceLimitFromUrl, suggestTrackerName } from "../trackers/tracker-input.js";
 import { statusToStart } from "../trackers/tracker-status.js";
-import { statusLabel, trackerCardKeyboard } from "./tracker-messages.js";
+import { statusLabel, trackerCardKeyboard, UNSUPPORTED_CATEGORY } from "./tracker-messages.js";
 
 export const MENU = {
   add: "➕ Добавить товар",
@@ -138,7 +139,7 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
     const dup = await findDuplicate(searchUrl);
     if (dup) return showMenu(ctx, `Такой поиск уже отслеживается: «${dup.name}». Новый трекер не создан.`);
     // stored before any check: a restart does not lose it, the monitor picks VALIDATING rows up
-    const t = await prisma.tracker.create({ data: { key: newTrackerKey(), name, searchUrl, maxPrice, status: "VALIDATING" } });
+    const t = await prisma.tracker.create({ data: { key: newTrackerKey(), name, searchUrl, maxPrice, status: "VALIDATING", category: detectCategory(searchUrl) } });
     await ctx.reply(
       [
         `🔎 <b>${escapeHtml(t.name)}</b> сохранён, лимит ${rub(t.maxPrice)}.`,
@@ -250,8 +251,10 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
   async function applyRelink(ctx: Context, id: string, searchUrl: string, maxPrice: number | null) {
     const old = await prisma.tracker.findUnique({ where: { id } });
     if (!old || old.status === "DELETED") return showMenu(ctx, "Трекер не найден (возможно, уже удалён).");
-    const data: { searchUrl: string; baselineAt: null; status: string; maxPrice?: number; name?: string } = {
+    const data: { searchUrl: string; category: string; catalogLayout: string; baselineAt: null; status: string; maxPrice?: number; name?: string } = {
       searchUrl,
+      category: detectCategory(searchUrl),
+      catalogLayout: "UNKNOWN", // another search: determined again from its page
       baselineAt: null,
       status: "VALIDATING",
     };
@@ -373,6 +376,10 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
     if (draft.step === "url" || draft.step === "relink") {
       const r = parseAvitoSearchUrl(text);
       if (!r.ok) return ctx.reply(r.error, cancelKb);
+      if (detectCategory(r.value) === "UNKNOWN") {
+        drafts.set(chatOf(ctx), draft); // nothing is saved, the dialog waits for another link
+        return ctx.reply(UNSUPPORTED_CATEGORY, cancelKb);
+      }
       if (draft.step === "url") return askPrice(ctx, r.value);
 
       const id = draft.trackerId;
