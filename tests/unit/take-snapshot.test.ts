@@ -37,7 +37,34 @@ describe("parseMobileSearchPage — trimmed real page from Chrome on Android", (
   });
 });
 
+describe("parseMobileSearchPage — cars section (rich cards, no `item` marker)", () => {
+  const res = parseMobileSearchPage(fixture("avito-mobile-cars-trimmed.html"));
+  if (res.status !== "OK") throw new Error(`expected OK, got ${res.status}`);
+
+  it("reads every card with id, title and price", () => {
+    expect(res.warnings).toEqual([]);
+    expect(res.cards).toHaveLength(6);
+    expect(res.cards[0]).toEqual({
+      externalId: "8538120559",
+      url: "https://www.avito.ru/kovrov/avtomobili/chevrolet_lacetti_1.4_mt_2006_304_000_km_8538120559",
+      title: "Chevrolet Lacetti 1.4 МТ, 2006, 304 000 км",
+      priceRaw: "280 000 ₽",
+      price: 280000,
+      timeRaw: "3 дня назад",
+      position: 1,
+    });
+    for (const c of res.cards) expect(c.price).toBeGreaterThan(0);
+  });
+});
+
 describe("parseMobileSearchPage — degraded pages", () => {
+  it("listing links in unknown cards -> BROKEN, not EMPTY", () => {
+    const html = fixture("avito-mobile-cars-trimmed.html").replace(/item-wrapper\(/g, "future-card(");
+    const res = parseMobileSearchPage(html);
+    expect(res.status).toBe("BROKEN");
+    expect(res.warnings[0]).toContain("unknown card layout");
+  });
+
   it("card without link is a warning, not a crash", () => {
     const html = MOBILE.replace(/<a data-marker="item\/link"[^>]*><\/a>/, "");
     const res = parseMobileSearchPage(html);

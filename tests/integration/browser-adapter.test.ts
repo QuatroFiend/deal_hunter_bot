@@ -15,6 +15,7 @@ import { takeSnapshot } from "../../src/modules/monitoring/take-snapshot.js";
 const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 const PAGES: Record<string, string> = {
   "/search/iphone": fixture("avito-mobile-search-trimmed.html"),
+  "/search/cars": fixture("avito-mobile-cars-trimmed.html"),
   "/search/empty": '<html><body><div data-marker="items"><div data-marker="items/list"></div></div></body></html>',
   "/firewall": fixture("avito-firewall.html"),
   "/item_123456789": fixture("avito-no-serp.html"),
@@ -65,6 +66,14 @@ describe("browser adapter on local test pages", () => {
     expect(a.kind).toBe("OK");
     if (a.kind === "OK") expect(a.cards).toHaveLength(10);
     expect((await listPages(CDP_PORT)).length).toBe(1); // same tab, no new ones
+  }, 30_000);
+
+  it("cars section: the page is ready and its cards are read", async (ctx) => {
+    if (!browser) return ctx.skip(`Chromium not available: ${launchError}`);
+    const snap = await takeSnapshot({ cdpPort: CDP_PORT, searchUrl: `${base}/search/cars`, navigate: true, readyTimeoutMs: 10_000 });
+    expect(snap.timedOut).toBe(false);
+    const a = assessSnapshot(asAvito(snap));
+    expect(a.kind === "OK" && a.cards.length).toBe(6);
   }, 30_000);
 
   it("second tracker: same tab, another link, empty results", async (ctx) => {

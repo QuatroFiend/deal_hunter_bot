@@ -6,6 +6,14 @@ import type { SearchCard, SearchPageResult } from "./search-parser.js";
 const ID_FROM_PATH = /_(\d+)\/?$/;
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
+function isListingHref(href: string): boolean {
+  try {
+    return ID_FROM_PATH.test(new URL(href, AVITO_ORIGIN).pathname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Parses the MOBILE search page (Chrome on Android). Same result contract as the desktop
  * parser, so snapshot-store / classify work unchanged. Positions run across all `items/list`
@@ -17,7 +25,13 @@ export function parseMobileSearchPage(html: string): SearchPageResult {
   if ($(MOBILE_SEARCH.serp).length === 0) return { status: "NO_SERP", warnings };
 
   const nodes = $(`${MOBILE_SEARCH.list} ${MOBILE_SEARCH.card}`).toArray();
-  if (nodes.length === 0) return { status: "EMPTY", warnings };
+  if (nodes.length === 0) {
+    // links to listings but no known card: a layout we cannot read, not an empty result
+    const listingLinks = $(`${MOBILE_SEARCH.list} a[href]`).filter((_, a) => isListingHref($(a).attr("href")!)).length;
+    if (listingLinks === 0) return { status: "EMPTY", warnings };
+    warnings.push(`unknown card layout: ${listingLinks} listing links, 0 known cards`);
+    return { status: "BROKEN", cards: [], warnings };
+  }
 
   const cards: SearchCard[] = [];
   const seen = new Set<string>();

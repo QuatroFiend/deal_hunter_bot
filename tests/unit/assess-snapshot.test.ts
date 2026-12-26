@@ -26,6 +26,11 @@ describe("assessSnapshot — decision table for a loaded search page", () => {
     expect(assessSnapshot(snap(EMPTY_MOBILE)).kind).toBe("EMPTY");
   });
 
+  it("results in an unknown card layout -> PARSE_ERROR, not EMPTY", () => {
+    const html = fixture("avito-mobile-cars-trimmed.html").replace(/item-wrapper\(/g, "future-card(");
+    expect(assessSnapshot(snap(html)).kind).toBe("PARSE_ERROR");
+  });
+
   it("IP check page -> FIREWALL", () => {
     expect(assessSnapshot(snap(fixture("avito-firewall.html"))).kind).toBe("FIREWALL");
   });
