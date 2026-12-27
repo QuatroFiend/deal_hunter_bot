@@ -10,6 +10,10 @@ import { analyzeSnapshotHtml, type Snapshot } from "../../src/modules/monitoring
 export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 export const SERP = fixture("avito-mobile-search-trimmed.html");
 export const CARS = fixture("avito-mobile-cars-trimmed.html");
+export const LAPTOPS = fixture("avito-mobile-laptops-grid.html");
+export const UNKNOWN_GRID = fixture("avito-mobile-unknown-grid.html");
+export const UNKNOWN_RICH = fixture("avito-mobile-unknown-rich.html");
+export const UNSUPPORTED = fixture("avito-mobile-unsupported.html");
 export const FIREWALL = fixture("avito-firewall.html");
 export const URL_A = "https://www.avito.ru/moskva/telefony/iphone?presentationType=serp&s=104";
 export const URL_B = "https://www.avito.ru/moskva/noutbuki/macbook?presentationType=serp&s=104";

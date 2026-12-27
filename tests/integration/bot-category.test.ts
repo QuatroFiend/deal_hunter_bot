@@ -20,7 +20,8 @@ afterAll(async () => {
 
 const PHONES = "https://www.avito.ru/moskva/telefony/mobilnye_telefony/apple?f=ABC";
 const CARS = "https://www.avito.ru/vladimirskaya_oblast/avtomobili/chevrolet/lacetti-ASgB?f=XYZ";
-const LAPTOPS = "https://www.avito.ru/moskva/noutbuki/apple";
+const LAPTOPS = "https://www.avito.ru/moskva/noutbuki/apple?f=LAP";
+const TABLETS = "https://www.avito.ru/kazan/planshety_i_elektronnye_knigi/planshety?f=TAB";
 
 function chat(db: PrismaClient) {
   const bot = createOwnerBot("1:test", "7");
@@ -50,7 +51,7 @@ describe("adding a tracker by link", () => {
     await clearTestDatabase(prisma);
   });
 
-  it.each([["PHONES", PHONES], ["CARS", CARS]])("%s: saved with its category, no question about it", async (category, link) => {
+  it.each([["PHONES", PHONES], ["CARS", CARS], ["LAPTOPS", LAPTOPS], ["UNKNOWN", TABLETS]])("%s: saved with its category, no question about it", async (category, link) => {
     const c = chat(prisma!);
     await c.say(link);
     await c.say("300000");
@@ -60,29 +61,29 @@ describe("adding a tracker by link", () => {
     expect(all[0]).toMatchObject({ category, catalogLayout: "UNKNOWN", status: "VALIDATING", maxPrice: 300000 });
     expect(new URL(all[0].searchUrl).searchParams.get("f")).toBe(new URL(link).searchParams.get("f"));
     expect(c.queued()).toBe(1);
-    expect(c.replies.join("\n")).not.toMatch(/категори|grid|rich|разметк/i);
+    expect(c.replies.join("\n")).not.toMatch(/категори|grid|rich|разметк|unknown/i);
   });
 
-  it("unsupported category: a clear message, nothing saved or queued, the next link continues the dialog", async () => {
+  it("not a search link: still refused at once, nothing saved or queued, the next link continues the dialog", async () => {
     const c = chat(prisma!);
-    await c.say(LAPTOPS);
-    expect(c.replies).toEqual([expect.stringContaining("категория Avito пока не поддерживается")]);
-    expect(c.replies[0]).toContain("телефонами и автомобилями");
+    await c.say("https://www.avito.ru/moskva/noutbuki/macbook_air_9000000101");
+    expect(c.replies).toEqual([expect.stringContaining("ссылка на одно объявление")]);
     expect(await prisma!.tracker.count()).toBe(0);
     expect(c.queued()).toBe(0);
-    await c.say(CARS);
+    await c.say(LAPTOPS);
     expect(c.replies.at(-1)).toContain("Максимальная цена");
   });
 
-  it("new link for a tracker: category follows the link, an unsupported one changes nothing", async () => {
+  it("new link for a tracker: category follows the link, whatever it is", async () => {
     const c = chat(prisma!);
     const t = await prisma!.tracker.create({
       data: { key: "k", name: "n", searchUrl: PHONES, maxPrice: 30000, status: "ACTIVE", baselineAt: new Date(), category: "PHONES", catalogLayout: "GRID" },
     });
     await c.press(`tr:relink:${t.id}`);
-    await c.say(LAPTOPS);
-    expect(await prisma!.tracker.findUniqueOrThrow({ where: { id: t.id } })).toEqual(t);
-    await c.say(CARS); // still the same dialog
+    await c.say(TABLETS);
+    expect(await prisma!.tracker.findUniqueOrThrow({ where: { id: t.id } })).toMatchObject({ category: "UNKNOWN", catalogLayout: "UNKNOWN", status: "VALIDATING" });
+    await c.press(`tr:relink:${t.id}`);
+    await c.say(CARS);
     const after = await prisma!.tracker.findUniqueOrThrow({ where: { id: t.id } });
     expect(after).toMatchObject({ category: "CARS", catalogLayout: "UNKNOWN", status: "VALIDATING", baselineAt: null });
     expect(await prisma!.tracker.count()).toBe(1);

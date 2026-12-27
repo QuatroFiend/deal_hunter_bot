@@ -4,7 +4,7 @@ import { detectCategory } from "../../marketplaces/avito/category-detector.js";
 import { escapeHtml, rub } from "../notifications/alert-format.js";
 import { newTrackerKey, parseAvitoSearchUrl, parseMaxPrice, priceLimitFromUrl, suggestTrackerName } from "../trackers/tracker-input.js";
 import { statusToStart } from "../trackers/tracker-status.js";
-import { statusLabel, trackerCardKeyboard, UNSUPPORTED_CATEGORY } from "./tracker-messages.js";
+import { statusLabel, trackerCardKeyboard } from "./tracker-messages.js";
 
 export const MENU = {
   add: "➕ Добавить товар",
@@ -376,10 +376,7 @@ export function registerMainMenu(bot: Telegraf, prisma: PrismaClient, opts: Main
     if (draft.step === "url" || draft.step === "relink") {
       const r = parseAvitoSearchUrl(text);
       if (!r.ok) return ctx.reply(r.error, cancelKb);
-      if (detectCategory(r.value) === "UNKNOWN") {
-        drafts.set(chatOf(ctx), draft); // nothing is saved, the dialog waits for another link
-        return ctx.reply(UNSUPPORTED_CATEGORY, cancelKb);
-      }
+      // any category: whether the catalog can be read is decided by the monitor from the page itself
       if (draft.step === "url") return askPrice(ctx, r.value);
 
       const id = draft.trackerId;

@@ -36,19 +36,12 @@ const btn = {
 
 const title = (t: TrackerInfo) => `<b>${escapeHtml(t.name)}</b>`;
 
-const CATEGORY_LABEL: Record<TrackerCategory, string | null> = { PHONES: "Телефоны", CARS: "Автомобили", UNKNOWN: null };
-/** no line for trackers of other categories created before categories existed */
+const CATEGORY_LABEL: Record<TrackerCategory, string | null> = { PHONES: "Телефоны", CARS: "Автомобили", LAPTOPS: "Ноутбуки", UNKNOWN: null };
+/** no line when the category is not one we have a name for: the tracker works the same */
 const categoryLine = (t: TrackerInfo) => {
   const label = CATEGORY_LABEL[detectCategory(t.searchUrl)];
   return label ? [`Категория: ${label}`] : [];
 };
-
-/** The link itself is fine, but its category is not supported: nothing is saved. */
-export const UNSUPPORTED_CATEGORY = [
-  "❌ Эта категория Avito пока не поддерживается.",
-  "",
-  "Сейчас я умею следить за телефонами и автомобилями. Выберите на Avito одну из этих категорий, настройте фильтры и пришлите ссылку на поиск.",
-].join("\n");
 
 export const trackerMessages = {
   started: (t: TrackerInfo, count: number): BotMessage => ({
@@ -107,6 +100,26 @@ export const trackerMessages = {
       "Трекер не запущен, ошибка записана в лог.",
     ].join("\n"),
     keyboard: Markup.inlineKeyboard([[btn.retry(t)], [btn.del(t)]]),
+  }),
+
+  /** listings are on the page, but none of the parsers knows their cards */
+  unsupportedLayout: (t: TrackerInfo): BotMessage => ({
+    text: [
+      "❌ Не удалось распознать формат этого каталога Avito. Попробуйте отправить другую ссылку на поиск.",
+      "",
+      `Трекер ${title(t)} не запущен.`,
+    ].join("\n"),
+    keyboard: Markup.inlineKeyboard([[btn.relink(t)], [btn.open(t), btn.del(t)]]),
+  }),
+
+  /** listings are read, but their prices cannot be compared with the limit */
+  unreadablePrices: (t: TrackerInfo): BotMessage => ({
+    text: [
+      `⚠️ ${title(t)}: объявления нашлись, но у большинства не удалось прочитать цену (например, она указана как «от …» или «в месяц»).`,
+      "",
+      "Сравнить такие цены с лимитом нельзя, поэтому трекер не запущен. Попробуйте другую ссылку на поиск.",
+    ].join("\n"),
+    keyboard: Markup.inlineKeyboard([[btn.relink(t)], [btn.retry(t)], [btn.open(t), btn.del(t)]]),
   }),
 
   /** an ACTIVE tracker failed several times in a row and was switched off */

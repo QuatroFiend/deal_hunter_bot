@@ -9,7 +9,8 @@ export type Assessment =
   | { kind: "OFF_SITE"; host: string } // redirected away from Avito
   | { kind: "LOAD_ERROR"; reason: string } // page did not finish loading
   | { kind: "NOT_SEARCH" } // loaded, but it is not a results page (wrong link or unknown layout)
-  | { kind: "PARSE_ERROR"; warnings: string[] }; // results found but cards unreadable (layout change)
+  | { kind: "UNSUPPORTED_LAYOUT"; warnings: string[] } // listings found, but in no layout we have a parser for
+  | { kind: "PARSE_ERROR"; warnings: string[] }; // known layout, but the required fields cannot be read
 
 export interface SnapshotLike {
   pageUrl: string;
@@ -31,10 +32,24 @@ export function assessSnapshot(snap: SnapshotLike): Assessment {
   if (!ALLOWED_HOSTS.has(host)) return { kind: "OFF_SITE", host };
   const r = snap.result;
   const notSearch = snap.pageState === "UNKNOWN" || r.status === "NO_SERP";
-  // a fully loaded page without results never becomes "ready": that is a wrong link, not a slow one
-  if (snap.timedOut && !(notSearch && snap.docLoaded)) return { kind: "LOAD_ERROR", reason: "страница не догрузилась" };
+  // a fully loaded page without results, or with cards we do not know, never becomes "ready": that is not a slow page
+  if (snap.timedOut && !((notSearch || r.status === "UNSUPPORTED_LAYOUT") && snap.docLoaded)) return { kind: "LOAD_ERROR", reason: "страница не догрузилась" };
   if (notSearch) return { kind: "NOT_SEARCH" };
+  if (r.status === "UNSUPPORTED_LAYOUT") return { kind: "UNSUPPORTED_LAYOUT", warnings: r.warnings };
   if (r.status === "BROKEN") return { kind: "PARSE_ERROR", warnings: r.warnings };
   if (r.status === "EMPTY") return { kind: "EMPTY" };
   return { kind: "OK", cards: r.cards, warnings: r.warnings };
+}
+
+/**
+ * Before a NEW tracker starts: can the prices be compared with the limit? Id, title and url are already
+ * required by the parsers. A listing without a price ("Цена не указана", "Бесплатно") is normal; an empty
+ * price or an amount in another format ("от 500 ₽", "35 000 ₽ в месяц") is not. When more than half of the
+ * listings are like that, the tracker would look alive and stay silent. No minimum number of listings.
+ * Returns the reason, or null when the listings are fine.
+ */
+export function unreadablePrices(cards: SearchCard[]): string | null {
+  const bad = cards.filter((c) => c.price === null && (!c.priceRaw || /\d/.test(c.priceRaw)));
+  if (bad.length <= cards.length / 2) return null;
+  return `price not readable in ${bad.length} of ${cards.length} listings, e.g. ${JSON.stringify(bad[0].priceRaw)}`;
 }

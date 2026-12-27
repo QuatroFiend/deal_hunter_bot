@@ -1,9 +1,9 @@
 import type { PrismaClient, Tracker } from "../../generated/prisma/client.js";
 import type { CatalogLayout } from "../../marketplaces/avito/catalog/layout-detector.js";
-import { detectCategory } from "../../marketplaces/avito/category-detector.js";
+import { categorySegment, detectCategory } from "../../marketplaces/avito/category-detector.js";
 import { trackerMessages, type BotMessage } from "../bot/tracker-messages.js";
 import { escapeHtml, formatPreliminaryAlert } from "../notifications/alert-format.js";
-import { assessSnapshot, type Assessment } from "./assess-snapshot.js";
+import { assessSnapshot, unreadablePrices, type Assessment } from "./assess-snapshot.js";
 import { DevtoolsUnavailableError, type SlotBrowser } from "./slot-browser.js";
 import { isMonitored, planSlots } from "./slots.js";
 import { processSnapshot } from "./snapshot-store.js";
@@ -281,7 +281,7 @@ export class MultiSlotMonitor {
     const ss = this.slotStats.get(slot)!;
     this.log(`slot ${slot}: ${t.status} ${t.key} «${t.name}»`);
     const category = detectCategory(t.searchUrl);
-    if (t.status !== "ACTIVE" || category !== t.category) this.log(`  [TRACKER] Category detected: ${category}`);
+    if (t.status !== "ACTIVE" || category !== t.category) this.log(`  [TRACKER] Category detected: ${category} (link segment: ${categorySegment(t.searchUrl) ?? "none"})`);
 
     let snap: Snapshot;
     try {
@@ -328,7 +328,7 @@ export class MultiSlotMonitor {
       a = assessSnapshot(again);
     }
     ss.lastResult = a.kind;
-    if (a.kind === "OK" || a.kind === "PARSE_ERROR") this.logCatalog(snap, t.catalogLayout);
+    if (a.kind === "OK" || a.kind === "PARSE_ERROR" || a.kind === "UNSUPPORTED_LAYOUT") this.logCatalog(snap, t.catalogLayout);
 
     try {
       if (t.status === "ACTIVE") await this.monitorActive(t, snap, a, ss);
@@ -385,13 +385,17 @@ export class MultiSlotMonitor {
 
   /** VALIDATING / BASELINE: decides whether the link may be monitored at all. */
   private async validate(t: Tracker, snap: Snapshot | null, a: Assessment) {
-    const transient = a.kind === "LOAD_ERROR" || a.kind === "NOT_SEARCH";
+    // unknown cards on a page that never became ready may be a half-drawn page: look once more before refusing
+    const transient = a.kind === "LOAD_ERROR" || a.kind === "NOT_SEARCH" || (a.kind === "UNSUPPORTED_LAYOUT" && !!snap?.timedOut);
     if (transient && t.errorCount + 1 < this.cfg.validationAttempts) {
       await this.prisma.tracker.update({ where: { id: t.id }, data: { errorCount: t.errorCount + 1, lastError: a.kind } });
       this.log(`  validate ${t.key}: ${a.kind}, one more try`);
       this.urgent = true; // retried in the next pass, not a whole cycle later
       return;
     }
+
+    const badPrices = a.kind === "OK" ? unreadablePrices(a.cards) : null;
+    if (badPrices) a = { kind: "PARSE_ERROR", warnings: [badPrices] };
 
     const emptyAllowed = t.status === "BASELINE"; // the user pressed "start anyway"
     if (snap && (a.kind === "OK" || (a.kind === "EMPTY" && emptyAllowed))) {
@@ -424,11 +428,17 @@ export class MultiSlotMonitor {
         await this.setStatus(t, "ERROR", a.reason);
         this.log(`  validate ${t.key}: ${a.reason} -> ERROR`);
         return void (await this.notifier.notify(trackerMessages.loadError(t, a.reason)).catch(() => {}));
+      case "UNSUPPORTED_LAYOUT": {
+        await this.setStatus(t, "ERROR", "UNSUPPORTED_LAYOUT");
+        const base = await this.saveDebug(snap, "unsupported-layout");
+        this.log(`  validate ${t.key}: UNSUPPORTED LAYOUT -> ERROR. ${a.warnings.join("; ")} (${base}.html)`);
+        return void (await this.notifier.notify(trackerMessages.unsupportedLayout(t)).catch(() => {}));
+      }
       case "PARSE_ERROR": {
         await this.setStatus(t, "ERROR", "PARSE_ERROR");
         const base = await this.saveDebug(snap, "parse-error");
         this.log(`  validate ${t.key}: PARSE ERROR -> ERROR. ${a.warnings.slice(0, 5).join("; ")} (${base}.html)`);
-        return void (await this.notifier.notify(trackerMessages.parseError(t)).catch(() => {}));
+        return void (await this.notifier.notify(badPrices ? trackerMessages.unreadablePrices(t) : trackerMessages.parseError(t)).catch(() => {}));
       }
     }
   }
@@ -458,6 +468,7 @@ export class MultiSlotMonitor {
         return this.trackerFailed(t, a.reason, snap);
       case "NOT_SEARCH":
         return this.trackerFailed(t, "нет блока выдачи", snap);
+      case "UNSUPPORTED_LAYOUT":
       case "PARSE_ERROR":
         this.log(`  ${t.key}: parser warnings: ${a.warnings.slice(0, 5).join("; ")}`);
         return this.trackerFailed(t, "карточки не читаются, возможно, изменилась вёрстка", snap);

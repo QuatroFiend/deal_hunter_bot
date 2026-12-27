@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { describe, expect, it } from "vitest";
 import { detectCardLayout, detectCatalogLayout } from "../../src/marketplaces/avito/catalog/layout-detector.js";
 import { parseCatalogPage } from "../../src/marketplaces/avito/catalog/parser-router.js";
-import { CARS, SERP } from "../helpers/monitor-harness.js";
+import { CARS, LAPTOPS, SERP, UNKNOWN_GRID, UNKNOWN_RICH, UNSUPPORTED } from "../helpers/monitor-harness.js";
 
 const page = (...cards: string[]) => `<html><body><div data-marker="items"><div data-marker="items/list">${cards.join("\n")}</div></div></body></html>`;
 interface CardOpts { price?: string; title?: string; href?: string; extra?: string; date?: string }
@@ -37,6 +37,19 @@ describe("layout detection by the markers inside cards", () => {
   it("a marker outside the cards does not count", () => {
     const $ = cheerio.load(page(grid("1")).replace("<body>", '<body><div data-marker="titleLabelRich">x</div><div data-marker="priceLabelRich">1 ₽</div>'));
     expect(detectCatalogLayout($, $('[data-marker="item"]').toArray())).toEqual({ layout: "GRID", mixed: false });
+  });
+  it.each([["laptops", LAPTOPS, "GRID", 4], ["tablets", UNKNOWN_GRID, "GRID", 2], ["flats", UNKNOWN_RICH, "RICH", 2]] as const)("%s are read by the parser of their layout", (_, html, layout, count) => {
+    const { cards, warnings, catalog } = cardsOf(html);
+    expect(catalog).toMatchObject({ layout, mixed: false, validListings: count, cardsDetected: count });
+    expect(warnings).toEqual([]);
+    for (const c of cards) {
+      expect(c.title).not.toBe("");
+      expect(c.priceRaw).toBeTruthy();
+      expect(c.url).toMatch(new RegExp(`^https://www\\.avito\\.ru/.+_${c.externalId}$`));
+    }
+  });
+  it("one listing is a complete catalog", () => {
+    expect(cardsOf(page(grid("1"))).cards).toHaveLength(1);
   });
   it("layout does not follow from the category: a car in a GRID card is read", () => {
     expect(cardsOf(page(grid("555", { href: "/kovrov/avtomobili/lada_555" }))).cards[0]).toMatchObject({ externalId: "555", url: "https://www.avito.ru/kovrov/avtomobili/lada_555" });
@@ -103,10 +116,11 @@ describe("parser routing", () => {
     const both = (id: string) => rich(id, { extra: '<div data-marker="priceLabelGrid">1&nbsp;₽</div>' });
     expect(parseCatalogPage(page(rich("1"), both("2"), both("3"))).result.status).toBe("BROKEN");
   });
-  it.each(["UNKNOWN", "GRID", "RICH"] as const)("unknown markers (known %s) -> BROKEN, never EMPTY", (known) => {
+  it.each(["UNKNOWN", "GRID", "RICH"] as const)("unknown markers (known %s) -> UNSUPPORTED_LAYOUT, never EMPTY", (known) => {
     const renamed = CARS.replace(/LabelRich/g, "LabelNext");
-    expect(parseCatalogPage(renamed, known)).toMatchObject({ result: { status: "BROKEN" }, catalog: { layout: "UNKNOWN" } });
-    expect(parseCatalogPage(CARS.replace(/items\/list/g, "items/rows"), known).result.status).toBe("BROKEN"); // the list marker is gone too
+    expect(parseCatalogPage(renamed, known)).toMatchObject({ result: { status: "UNSUPPORTED_LAYOUT" }, catalog: { layout: "UNKNOWN" } });
+    expect(parseCatalogPage(UNSUPPORTED, known).result.status).toBe("UNSUPPORTED_LAYOUT");
+    expect(parseCatalogPage(CARS.replace(/items\/list/g, "items/rows"), known).result.status).toBe("UNSUPPORTED_LAYOUT"); // the list marker is gone too
   });
   it.each(["UNKNOWN", "GRID", "RICH"] as const)("a page without listings (known %s) -> EMPTY", (known) => {
     expect(parseCatalogPage(page(), known)).toMatchObject({ result: { status: "EMPTY" }, catalog: { layout: "UNKNOWN", cardsDetected: 0 } });

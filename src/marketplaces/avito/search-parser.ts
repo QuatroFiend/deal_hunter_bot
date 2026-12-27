@@ -19,7 +19,8 @@ export type SearchPageResult =
   | { status: "OK"; cards: SearchCard[]; warnings: string[] }
   | { status: "EMPTY"; warnings: string[] } // serp found, no cards
   | { status: "NO_SERP"; warnings: string[] } // layout change, captcha, block…
-  | { status: "BROKEN"; cards: SearchCard[]; warnings: string[] }; // most cards invalid
+  | { status: "UNSUPPORTED_LAYOUT"; warnings: string[] } // listings are there, but no card has a known set of markers
+  | { status: "BROKEN"; cards: SearchCard[]; warnings: string[] }; // known layout, most cards invalid
 
 const ID_FROM_PATH = /_(\d+)\/?$/;
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();

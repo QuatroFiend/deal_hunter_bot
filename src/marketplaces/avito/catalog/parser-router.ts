@@ -78,7 +78,7 @@ export function parseCatalogPage(html: string, known: CatalogLayout = "UNKNOWN")
     const scope = $(MOBILE_SEARCH.list).length > 0 ? MOBILE_SEARCH.list : MOBILE_SEARCH.serp; // the list marker itself may be gone
     const links = $(`${scope} a[href]`).filter((_, a) => readListingUrl($(a).attr("href")!).ok && $(a).closest(MOBILE_SEARCH.promo).length === 0).length;
     if (links === 0) return done({ status: "EMPTY", warnings: [] });
-    return done({ status: "BROKEN", cards: [], warnings: [`unknown card layout: ${links} listing links, 0 known cards`] });
+    return done({ status: "UNSUPPORTED_LAYOUT", warnings: [`unknown card layout: ${links} listing links, 0 known cards`] });
   }
 
   if (known !== "UNKNOWN") {
@@ -88,7 +88,7 @@ export function parseCatalogPage(html: string, known: CatalogLayout = "UNKNOWN")
 
   const { layout, mixed } = detectCatalogLayout($, nodes);
   if (layout === "UNKNOWN") {
-    return done({ status: "BROKEN", cards: [], warnings: [`unknown card layout: ${nodes.length} cards, none with a known set of markers`] });
+    return done({ status: "UNSUPPORTED_LAYOUT", warnings: [`unknown card layout: ${nodes.length} cards, none with a known set of markers`] });
   }
   const read = readAll($, nodes, (node) => {
     const own = detectCardLayout($(node));

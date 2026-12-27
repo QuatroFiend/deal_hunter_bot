@@ -115,7 +115,7 @@ describe("phones and cars together (local fixtures, test PostgreSQL)", () => {
     const h = harness(db);
     h.chrome.pages.set(URL_B, SERP);
     await h.monitor.tick();
-    expect(await get(b.id)).toMatchObject({ status: "ACTIVE", category: "UNKNOWN", catalogLayout: "GRID" });
+    expect(await get(b.id)).toMatchObject({ status: "ACTIVE", category: "LAPTOPS", catalogLayout: "GRID" }); // created before laptops had a name
   });
 
   it("the page switches to the other layout: the parser follows, history stays, known listings are not alerted again", async () => {

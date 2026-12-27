@@ -61,10 +61,10 @@ describe("parseCatalogPage — cars section (rich cards, no `item` marker)", () 
 });
 
 describe("parseCatalogPage — degraded pages", () => {
-  it("listing links in unknown cards -> BROKEN, not EMPTY", () => {
+  it("listing links in unknown cards -> UNSUPPORTED_LAYOUT, not EMPTY", () => {
     const html = fixture("avito-mobile-cars-trimmed.html").replace(/item-wrapper\(/g, "future-card(");
     const res = parseCatalogPage(html).result;
-    expect(res.status).toBe("BROKEN");
+    expect(res.status).toBe("UNSUPPORTED_LAYOUT");
     expect(res.warnings[0]).toContain("unknown card layout");
   });
 
