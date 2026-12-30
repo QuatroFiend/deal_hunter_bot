@@ -18,7 +18,8 @@
     "bot": "tsx src/scripts/bot.ts",
     "android:pilot": "tsx src/scripts/android-pilot.ts",
     "android:monitor": "tsx src/scripts/android-monitor.ts",
-    "qa:resources": "tsx tests/qa/resources.ts"
+    "qa:resources": "tsx tests/qa/resources.ts",
+    "qa:photos": "tsx tests/qa/catalog-photos-bench.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",
