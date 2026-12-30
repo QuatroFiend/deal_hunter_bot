@@ -24,7 +24,7 @@ import { CdpSlotBrowser } from "../../src/modules/monitoring/slot-browser.js";
 import { buildSite, DRAW_PHOTOS, KINDS, type Kind } from "./bench-pages.js";
 
 const { values: arg } = parseArgs({
-  options: { reps: { type: "string", default: "20" }, cache: { type: "string", default: "warm" }, work: { type: "string", default: "60" }, pss: { type: "boolean", default: false }, "monitor-stopped": { type: "boolean", default: false }, out: { type: "string" } },
+  options: { reps: { type: "string", default: "20" }, cache: { type: "string", default: "warm" }, work: { type: "string", default: "450" }, pss: { type: "boolean", default: false }, "monitor-stopped": { type: "boolean", default: false }, out: { type: "string" } },
 });
 const REPS = Number(arg.reps);
 const COLD = arg.cache === "cold";
@@ -47,7 +47,7 @@ const out = arg.out ?? `debug/bench-photos-${arg.pss ? "pss" : arg.cache}-${new 
 
 // ---------- local site: page + assets on one port, photos on three others (Avito uses many photo hosts) ----------
 const drawer = await chromium.launch({ channel: "chrome" });
-const photos = (await (await drawer.newPage()).evaluate(`(${DRAW_PHOTOS})({ count: 51, width: 278, height: 371, quality: 0.85 })`)) as string[];
+const photos = (await (await drawer.newPage()).evaluate(`(${DRAW_PHOTOS})({ count: 51, width: 278, height: 371, quality: 0.8 })`)) as string[];
 await drawer.close();
 const photoBytes = photos.map((s) => Buffer.from(s, "base64"));
 console.log(`photo size: avg ${Math.round(photoBytes.reduce((n, b) => n + b.length, 0) / photoBytes.length / 102.4) / 10} KB`);
@@ -151,7 +151,7 @@ const make = (block: boolean) => {
 const browsers = { on: make(false), off: make(true) };
 
 async function chromePssMb() {
-  const text = (await adb("shell", "dumpsys meminfo")).split("Total PSS by OOM adjustment")[0];
+  const text = (await adb("shell", "dumpsys meminfo")).split("Total PSS by process")[1].split("Total PSS by OOM adjustment")[0]; // the RSS list comes before
   return [...text.matchAll(/^\s*([\d,]+)K: com\.android\.chrome(?!_zygote)/gm)].reduce((s, m) => s + Number(m[1].replaceAll(",", "")), 0) / 1024;
 }
 

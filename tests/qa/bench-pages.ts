@@ -23,7 +23,8 @@ const CSS = `body{margin:0;font:14px sans-serif}
 
 /**
  * Stands in for Avito's own scripts: parses the page state, walks it and the DOM, then a fixed amount of
- * arithmetic (`work` rounds), spread over several tasks. The same in both modes.
+ * arithmetic: `work` rounds, half of them before the document is parsed (like Avito, the page becomes ready
+ * after a few seconds), the rest as separate tasks. The same in both modes.
  */
 const appJs = (work: number) => `(() => {
   const state = JSON.parse(document.getElementById("state").textContent);
@@ -31,9 +32,11 @@ const appJs = (work: number) => `(() => {
   const walk = (o) => { for (const k in o) typeof o[k] === "object" ? walk(o[k]) : (sum += String(o[k]).length); };
   walk(state);
   for (const e of document.querySelectorAll("*")) sum += e.getAttributeNames().length;
-  let left = ${work};
+  let left = ${Math.ceil(work / 2)};
+  const round = () => { for (let i = 0; i < 1e6; i++) sum = (sum * 31 + i) % 1000003; };
+  for (let i = 0; i < ${Math.floor(work / 2)}; i++) round();
   const step = () => {
-    for (let i = 0; i < 1e6; i++) sum = (sum * 31 + i) % 1000003;
+    round();
     window.benchSum = sum;
     if (--left > 0) setTimeout(step, 0); else window.benchDone = true;
   };
@@ -63,7 +66,7 @@ export function buildSite(work: number): BenchSite {
       list.append(i < originals.length ? src : src.replaceAll(id, String(7_000_000_000 + i)));
     }
     list.children().each((i, e) => void $(e).prepend(`<div class="photo" data-n="${i}"></div>`));
-    $("head").append(`<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/s/app.css">`);
+    $("head").append(`<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="google" content="notranslate"><link rel="stylesheet" href="/s/app.css">`);
     $("body").append(Array.from({ length: 20 }, (_, i) => `<img class="icon" alt="" src="/s/icon${i}.svg">`).join(""));
     $("body").append(`<script type="application/json" id="state">${state}</script><script src="/s/app.js"></script>`);
     pages[kind] = $;
