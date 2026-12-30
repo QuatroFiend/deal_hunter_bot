@@ -150,6 +150,19 @@ export class CdpPage {
     return r.result.value as T;
   }
 
+  /**
+   * Requests whose URL matches a pattern ("*" = any text) fail in this tab while this connection is open.
+   * Closing the connection lifts the block; other tabs are not affected. Response bodies are not buffered.
+   */
+  async blockUrls(urls: string[], timeoutMs = 5_000): Promise<void> {
+    await this.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }, timeoutMs);
+    await this.send("Network.setBlockedURLs", { urls }, timeoutMs);
+  }
+
+  get isOpen(): boolean {
+    return this.ws.readyState === WebSocket.OPEN;
+  }
+
   async screenshotPng(): Promise<Buffer> {
     const r = await this.send<{ data: string }>("Page.captureScreenshot", { format: "png" });
     return Buffer.from(r.data, "base64");

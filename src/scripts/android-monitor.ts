@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { _android as android, type AndroidDevice } from "playwright";
-import { androidEnv, botEnv } from "../config/env.js";
+import { androidEnv, blockCatalogImages, botEnv } from "../config/env.js";
 import { forwardChromeDevtools, listPages, waitForDevtools } from "../infrastructure/android/chrome-cdp.js";
 import { assertSchemaUpToDate, createPrisma } from "../infrastructure/database.js";
+import { LISTING_PHOTO_URLS } from "../marketplaces/avito/selectors.js";
 import { DEFAULT_MONITOR_CONFIG, MultiSlotMonitor } from "../modules/monitoring/multi-slot-monitor.js";
 import { CdpSlotBrowser } from "../modules/monitoring/slot-browser.js";
 import type { Snapshot } from "../modules/monitoring/take-snapshot.js";
@@ -31,6 +32,7 @@ const config = {
   parkTabs: process.env.MONITOR_PARK_TABS !== "0",
   displayTz: env.DISPLAY_TZ,
 };
+const noPhotos = blockCatalogImages();
 const AVITO_HOME = "https://www.avito.ru/";
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 
@@ -52,6 +54,8 @@ const browser = new CdpSlotBrowser({
   beforeLoad: () => device!.shell("input keyevent KEYCODE_WAKEUP").then(() => {}, () => {}),
   openTabFallback: () => openInChrome(AVITO_HOME),
   recover: () => bringChromeUp("DevTools stopped answering"),
+  blockPhotoUrls: noPhotos ? LISTING_PHOTO_URLS : [],
+  log,
 });
 
 /** adb forward + Chrome started + DevTools answering (fresh emulator boot, Chrome killed, adb restarted). */
@@ -120,7 +124,7 @@ if (tabs.length === 0) await bringChromeUp("Chrome is not open").catch((e) => lo
 const initial = await prisma.tracker.groupBy({ by: ["status"], where: { status: { in: MONITORED_STATUSES } }, _count: true });
 const count = (s: string) => initial.find((g) => g.status === s)?._count ?? 0;
 log(
-  `monitor started: slots=${config.slotCount} cycle=${config.cycleSec}s gap=${config.gapSec}s active=${count("ACTIVE")} to-check=${count("VALIDATING") + count("BASELINE")}`,
+  `monitor started: slots=${config.slotCount} cycle=${config.cycleSec}s gap=${config.gapSec}s photos=${noPhotos ? "off" : "on"} active=${count("ACTIVE")} to-check=${count("VALIDATING") + count("BASELINE")}`,
 );
 await send(
   `▶️ Android-мониторинг запущен: ${config.slotCount} слота в одном Chrome. Активных трекеров: ${count("ACTIVE")}, на проверке: ${count("VALIDATING") + count("BASELINE")}. Полный цикл ${config.cycleSec} с.`,

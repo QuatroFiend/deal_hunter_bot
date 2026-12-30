@@ -61,6 +61,13 @@ export function androidEnv() {
   return { ...parsed, ADB_PATH: resolveAdbPath() };
 }
 
+/** MONITOR_BLOCK_CATALOG_IMAGES=1: catalog tabs load without listing photos. Anything but "1" keeps the normal loading. */
+export function blockCatalogImages(env: NodeJS.ProcessEnv = process.env): boolean {
+  const v = env.MONITOR_BLOCK_CATALOG_IMAGES?.trim();
+  if (v && v !== "0" && v !== "1") console.warn(`[ENV] MONITOR_BLOCK_CATALOG_IMAGES="${v}" is neither 0 nor 1, using 0`);
+  return v === "1";
+}
+
 export function dbEnv() {
   return dbSchema.parse(process.env);
 }

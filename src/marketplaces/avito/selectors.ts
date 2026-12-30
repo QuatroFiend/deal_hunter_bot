@@ -52,6 +52,12 @@ export const CARD_LAYOUTS: Record<"GRID" | "RICH", CardMarkers> = {
   },
 };
 
+/**
+ * Listing photos: c60.img.avito.st, 50.img.avito.st, ... (seen 20.12. and 30.12.2026). Icons, styles and
+ * scripts come from www.avito.st / www.avito.ru and must not match.
+ */
+export const LISTING_PHOTO_URLS = ["*://*.img.avito.st/*"];
+
 export const AVITO_ORIGIN = "https://www.avito.ru";
 export const ALLOWED_HOSTS = new Set(["www.avito.ru", "avito.ru", "m.avito.ru"]);
 
